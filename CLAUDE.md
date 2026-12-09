@@ -83,7 +83,7 @@ tools/wakebench/      cold-start comparison against a release
 
 ### Issue tracker
 
-Local markdown under `.scratch/<feature>/` (GitHub Issues are off for this fork). See `docs/agents/issue-tracker.md`.
+Local markdown under `.scratch/<feature>/` (GitHub Issues are off for this repo). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
