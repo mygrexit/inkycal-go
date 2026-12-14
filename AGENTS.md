@@ -4,9 +4,9 @@ Go rewrite of Inkycal for Raspberry Pi e-paper dashboards: one static binary. Th
 
 ## Commands
 
-- `make test` before each commit. `make check` (what CI runs) plus `go test -race ./...` for changes to builder, fetch or render caches is the done check for a pull request.
+- Locally: `go vet ./...` and the tests of the packages you touched. CI runs the full suite: `make check` plus `go test -race ./...` (the race run matters for builder, fetch and render caches).
 - `make bench` (in-process wake path; compare runs with benchstat) and `make wakebench [BASE=vX.Y.Z]` (cold start vs. a release, offline fixtures; ±5 % is noise).
-- `go run ./cmd/inkycal --mode dry-run --settings s.json` renders `preview.png` without a panel. `--mode builder` serves the web builder; its token is in `<state-dir>/builder-token`.
+- `go run ./cmd/inkycal --mode dry-run --settings s.json` renders `preview.png` without a panel. `--mode builder` serves the web builder (token in `<state-dir>/builder-token`); for the preview use `--listen 0.0.0.0:3000` (default `127.0.0.1:8080`).
 
 Each package's doc comment says what it holds. The builder UI (`internal/builder/ui/`) is plain ES modules; pure logic lives in `grid/form/paper/style/panels/palette/wizard/tile.js`, tested by `node --test` (part of `make check`).
 
@@ -21,11 +21,7 @@ Each package's doc comment says what it holds. The builder UI (`internal/builder
 
 ## Adding or changing a module
 
-- Write it as `var Def = modules.Define(Meta, build)` and add `Def` to `Defs` in `internal/app/registry.go`. Give it a `modules.Meta` (Group, Icon, MinW/MinH, Fields with Help).
-- `Define` decodes the config, then `build` checks settings (`modules.Missing`, `modules.Bad`), then the minimum size. Never check size or decode by hand, and never put the module's name in an error (the caller adds the tile's).
-- Test with `modulestest.CheckMeta(t, Def)` (it also checks every Required field is enforced) and draw at every size with `modulestest.Shapes`.
-- Errors users can hit get a kind: mark them where they arise with `problem.Mark(problem.<Kind>, err)` (network, HTTP status, missing files and JSON types are recognised by type). Never match error text.
-- A new kind goes into `internal/problem`, with advice in `builder/explain.go`, a hint key in `app/hint.go` + `i18n` (en and de), and a test that takes the error from its real producer (`problem_test.go`, or the producer's own package when it is internal, e.g. `app`). `Placement` gets no hint key: an unplaced tile has nowhere to show one.
+When you add or change a module or an error kind, read `docs/agents/modules.md` first.
 
 ## Gotchas
 
@@ -41,8 +37,8 @@ Each package's doc comment says what it holds. The builder UI (`internal/builder
 ## Git and releases
 
 - Topic branch `work/<topic>` off `dev`, pull request into `dev`; `main` is the released line.
-- Commit subjects: `type(scope): subject`, English, lower case, imperative, no dashes.
-- Merging into `dev` publishes `dev-build`: only the owner merges. The pre-release's tag is `dev-build`, so `git push origin dev` stays unambiguous.
+- Commit subjects carry a prefix: `type(scope): subject`.
+- Merging into `dev` publishes `dev-build`, so only the owner merges. The pre-release's tag is `dev-build` too, which is why `git push origin dev` needs no ref qualifier.
 - Binaries come only from CI, never from a local build. An annotated tag `vX.Y.Z` on `main` publishes the stable release with the tag message as notes.
 - Release order: CI green, owner tests `install.sh --dev` on a Pi (wake time, builder), pull request `dev` into `main`, owner merges and tags.
 - Exception to the global rule "ask first before changing CI": only the owner edits `.github/workflows/`, because the agent's git access cannot push workflow files.
@@ -51,11 +47,7 @@ Each package's doc comment says what it holds. The builder UI (`internal/builder
 
 ### Issue tracker
 
-Local markdown under `.scratch/<feature>/`, committed and therefore public: the global rule for public repos applies. GitHub Issues are off. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-A `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+Local markdown under `.scratch/`, git-ignored because the repo is public. See `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 
