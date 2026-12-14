@@ -5,14 +5,13 @@ Go rewrite of Inkycal for Raspberry Pi e-paper dashboards: one static binary. Th
 ## Commands
 
 - Locally: `go vet ./...` and the tests of the packages you touched. CI runs the full suite: `make check` plus `go test -race ./...` (the race run matters for builder, fetch and render caches).
-- `make bench` (in-process wake path; compare runs with benchstat) and `make wakebench [BASE=vX.Y.Z]` (cold start vs. a release, offline fixtures; ±5 % is noise).
-- `go run ./cmd/inkycal --mode dry-run --settings s.json` renders `preview.png` without a panel. `--mode builder` serves the web builder (token in `<state-dir>/builder-token`); for the preview use `--listen 0.0.0.0:3000` (default `127.0.0.1:8080`).
+- `go run ./cmd/inkycal --mode dry-run --settings tools/wakebench/settings.json` renders `preview.png` without a panel; these settings are offline (local calendar and text, no keys), so every module draws. `--mode builder` serves the web builder (token in `<state-dir>/builder-token`); for the preview use `--listen 0.0.0.0:3000` (default `127.0.0.1:8080`).
 
 Each package's doc comment says what it holds. The builder UI (`internal/builder/ui/`) is plain ES modules; pure logic lives in `grid/form/paper/style/panels/palette/wizard/tile.js`, tested by `node --test` (part of `make check`).
 
 ## Rules
 
-- **Wake time must not get worse.** Check with `make bench` / `make wakebench` before a release. Nothing new on the device path unless a setting uses it; no network-online dependency in the unit; panel init and network wait run in parallel.
+- **Wake time must not get worse.** Check with `make bench` / `make wakebench` before a release (in wakebench ±5 % is noise). Nothing new on the device path unless a setting uses it; no network-online dependency in the unit; panel init and network wait run in parallel.
 - **Upstream settings keep working.** `internal/app/testdata/upstream-generator.json` must load and every module must accept its config (`compat_test.go`). New keys are optional with old behaviour as default (e.g. Weather and Fullweather with `api_key` stay on OpenWeatherMap, TextToDisplay with `filepath` unchanged).
 - **Display drivers** must match upstream byte for byte: `internal/epd/testdata/trace/*.txt` via `trace_test.go`; regenerate only with `tools/epdtrace/regen.sh`.
 - **Red/yellow ink only for meaning** (today, alerts), never decoration. `colour_ink` is preview-only.
