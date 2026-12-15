@@ -13,7 +13,7 @@ Each package's doc comment says what it holds. The builder UI (`internal/builder
 
 - **Wake time must not get worse.** Check with `make bench` / `make wakebench` before a release (in wakebench ±5 % is noise). Nothing new on the device path unless a setting uses it; no network-online dependency in the unit; panel init and network wait run in parallel.
 - **Upstream settings keep working.** `internal/app/testdata/upstream-generator.json` must load and every module must accept its config (`compat_test.go`). New keys are optional with old behaviour as default (e.g. Weather and Fullweather with `api_key` stay on OpenWeatherMap, TextToDisplay with `filepath` unchanged).
-- **Display drivers** must match upstream byte for byte: `internal/epd/testdata/trace/*.txt` via `trace_test.go`; regenerate only with `tools/epdtrace/regen.sh`.
+- **Display drivers** must match upstream byte for byte: `internal/epd/testdata/trace/*.txt` via `trace_test.go`; regenerate only with the scripts in `tools/epdtrace/` (`regen.sh`, `regen12.sh` for the 12.48" drivers, `trace_5in83b_v2.py`; usage in each header).
 - **Red/yellow ink only for meaning** (today, alerts), never decoration. `colour_ink` is preview-only.
 - **No secrets** (API keys, tokens, Wi-Fi passwords) in logs, errors or API responses: use `fetch.Redact`; secret fields use `modules.KindSecret`.
 - **Builder scope:** upstream's modules done nicer, plus grid, themes/tile styles, assistant + templates, Open-Meteo, typed text, calendar help/test, plain-language hints. No custom "widget" module: it was removed on purpose.
@@ -26,19 +26,18 @@ When you add or change a module or an error kind, read `docs/agents/modules.md` 
 
 - `deploy/install.sh` embeds the systemd unit; `install_test.go` fails if it drifts from `deploy/inkycal-go.service`.
 - Tiles are decoded once, in `(*config.Settings).Tiles()` (cell, look, problem per tile); `app/page.go` places them on the page. Read a tile's settings there, not with another `json.Unmarshal`.
-- Grid cells: a page has cells on all tiles or none; a tile without one on a grid page is unplaced.
-- Device and builder take settings differently: `config.Load` and `Compose` are lenient (a broken tile fails on its own, a bad theme falls back to the default); `config.Parse` (builder) rejects a broken theme, cell or style, so the builder never saves one.
+- Device and builder take settings differently (lenient and strict, see `GLOSSARY.md`); check which one a change goes through.
 - Builder writes settings atomically and keeps file mode; never loosen permissions of settings or `.bak`.
 - The builder's JS takes Go's numbers from the catalog (`tile_padding`, `grid`, `font_rule`), never as literals; new tiles come from `ui/tile.js`. `ui/testdata/autofont.json` is checked by `go test` and `node --test`: change it with the rule.
 - `go.mod` pins a patched `toolchain`. Exception to the global rule "ask first before adding a dependency": raising the patched toolchain for govulncheck findings needs no OK, because release binaries ship that stdlib.
-- `kill $(pgrep -x inkycal)` stops a running instance (`pkill -f` matches your own shell).
+- Stop only an instance you started, by its PID (`pgrep -x inkycal` lists them); `pkill -f inkycal` also matches your own shell.
 
 ## Git and releases
 
 - Topic branch `work/<topic>` off `dev`, pull request into `dev`; `main` is the released line.
 - Commit subjects carry a prefix: `type(scope): subject`.
-- Merging into `dev` publishes `dev-build`, so only the owner merges. The pre-release's tag is `dev-build` too, which is why `git push origin dev` needs no ref qualifier.
-- Binaries come only from CI, never from a local build. An annotated tag `vX.Y.Z` on `main` publishes the stable release with the tag message as notes.
+- Merging into `dev` publishes `dev-build`, so only the owner merges.
+- Release binaries (stable and `dev-build`) come only from CI, never from a local build. An annotated tag `vX.Y.Z` on `main` publishes the stable release with the tag message as notes.
 - Release order: CI green, owner tests `install.sh --dev` on a Pi (wake time, builder), pull request `dev` into `main`, owner merges and tags.
 - Exception to the global rule "ask first before changing CI": only the owner edits `.github/workflows/`, because the agent's git access cannot push workflow files.
 

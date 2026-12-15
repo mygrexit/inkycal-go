@@ -16,7 +16,7 @@ Domain words used in code, issues and reviews. German UI words in brackets.
 
 **Theme / style / look**: the theme is the page's look (`theme`), a style a tile's own (`style` in its config). The tile's look is its style over the theme; a broken style falls back to the theme.
 
-**Lenient / strict**: how settings are taken. The device is lenient (`config.Load`): a broken tile fails on its own and the rest of the page is drawn. The builder is strict (`config.Parse`): it refuses to save settings with a broken tile.
+**Lenient / strict**: how settings are taken. The device is lenient (`config.Load`, `Compose`): a broken tile fails on its own and the rest of the page is drawn, a bad theme falls back to the default. The builder is strict (`config.Parse`): it rejects a broken theme, cell or style, so it never saves one.
 
 **Hint**: the plain-language text a failed tile shows in its section on the panel (`app/hint.go`, i18n). The builder's longer English text is its **advice** (`builder/explain.go`). Both come from the error's **kind** (`internal/problem`).
 
