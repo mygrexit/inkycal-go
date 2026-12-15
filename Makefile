@@ -2,16 +2,35 @@ BIN     := inkycal
 LDFLAGS := -s -w
 PI      ?= pi@inkycal.local
 ARCH    ?= arm64
+# Tracked and new Go files, without ignored ones (tmp/, dist/).
+GOFILES  = $(shell git ls-files -co --exclude-standard '*.go')
 
-.PHONY: test check bench wakebench build-arm64 build-armv7 build-armv6 release deploy
+.PHONY: setup dev test lint format check bench wakebench build-arm64 build-armv7 build-armv6 release deploy
+
+setup:
+	go mod download
+
+# Web builder on the offline demo settings; edits go to the copy in tmp/dev, not to tools/wakebench.
+dev:
+	mkdir -p tmp/dev
+	[ -f tmp/dev/settings.json ] || cp tools/wakebench/settings.json tmp/dev/settings.json
+	go run ./cmd/inkycal --mode builder --settings tmp/dev/settings.json --state-dir tmp/dev
 
 test:
 	go vet ./...
 	go test ./...
 
-# test + static analysis + known vulnerabilities (pinned tool versions, no install needed).
-check: test
+# gofmt + static analysis (pinned tool version, no install needed).
+lint:
+	@test -z "$$(gofmt -l $(GOFILES))" || { echo "not gofmt-formatted, run make format:"; gofmt -l $(GOFILES); exit 1; }
+	go vet ./...
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+format:
+	gofmt -w $(GOFILES)
+
+# Everything CI runs: tests, lint, known vulnerabilities (pinned), builder UI tests.
+check: test lint
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 	node --test internal/builder/ui/*.test.mjs
 
