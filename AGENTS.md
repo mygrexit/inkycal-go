@@ -47,7 +47,7 @@ When you add or change a module or an error kind, read `docs/agents/modules.md` 
 - Merging into `dev` publishes `dev-build`, so only the owner merges.
 - Release binaries (stable and `dev-build`) come only from CI, never from a local build. An annotated tag `vX.Y.Z` on `main` publishes the stable release with the tag message as notes.
 - Release order: CI green, owner tests `install.sh --dev` on a Pi (wake time, builder), pull request `dev` into `main`, owner merges and tags.
-- Exception to the global rule "ask first before changing CI": only the owner edits `.github/workflows/`, because the agent's git access cannot push workflow files.
+- Exception to the global rule "ask first before changing CI": changes to `.github/workflows/` need the owner's OK, also when they are the task.
 
 ## Agent skills
 
