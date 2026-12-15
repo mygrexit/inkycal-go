@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# iCalendar requires CRLF line endings (RFC 5545); keep calendar fixtures byte for byte.
+*.ics -text
