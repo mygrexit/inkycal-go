@@ -18,6 +18,8 @@ Each package's doc comment says what it holds. The builder UI (`internal/builder
 - **No secrets** (API keys, tokens, Wi-Fi passwords) in logs, errors or API responses: use `fetch.Redact`; secret fields use `modules.KindSecret`.
 - **Builder scope:** upstream's modules done nicer, plus grid, themes/tile styles, assistant + templates, Open-Meteo, typed text, calendar help/test, plain-language hints. No custom "widget" module: it was removed on purpose.
 
+Error classes and what enforces each: `CONTRIBUTING.md`.
+
 ## Adding or changing a module
 
 When you add or change a module or an error kind, read `docs/agents/modules.md` first.
@@ -31,6 +33,11 @@ When you add or change a module or an error kind, read `docs/agents/modules.md` 
 - The builder's JS takes Go's numbers from the catalog (`tile_padding`, `grid`, `font_rule`), never as literals; new tiles come from `ui/tile.js`. `ui/testdata/autofont.json` is checked by `go test` and `node --test`: change it with the rule.
 - `go.mod` pins a patched `toolchain`. Exception to the global rule "ask first before adding a dependency": raising the patched toolchain for govulncheck findings needs no OK, because release binaries ship that stdlib.
 - Stop only an instance you started, by its PID (`pgrep -x inkycal` lists them); `pkill -f inkycal` also matches your own shell.
+
+## Exceptions to the repo conventions
+
+- Logs are slog text on stderr, not JSON lines: people read them in journald on the device, and a change would touch the wake path.
+- The builder has no health route: it is a local single-user tool started by hand, not a service anything monitors.
 
 ## Git and releases
 
