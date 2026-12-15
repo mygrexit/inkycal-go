@@ -5,7 +5,7 @@ Go rewrite of Inkycal for Raspberry Pi e-paper dashboards: one static binary. Th
 ## Commands
 
 - Locally: `go vet ./...` and the tests of the packages you touched. CI runs the full suite: `make check` plus `go test -race ./...` (the race run matters for builder, fetch and render caches).
-- `make setup` downloads modules; `make lint` (gofmt, vet, staticcheck) is part of `make check`; `make format` runs gofmt. `make dev` serves the builder on a copy of `tools/wakebench/settings.json` in `tmp/dev/` (`LISTEN=0.0.0.0:3000` for the preview).
+- Also `make setup`, `make lint`, `make format`, and `make dev`: the builder on a copy of `tools/wakebench/settings.json` in `tmp/dev/` (`LISTEN=` sets `--listen`).
 - `go run ./cmd/inkycal --mode dry-run --settings tools/wakebench/settings.json` renders `preview.png` without a panel; these settings are offline (local calendar and text, no keys), so every module draws. `--mode builder` serves the web builder (token in `<state-dir>/builder-token`); for the preview use `--listen 0.0.0.0:3000` (default `127.0.0.1:8080`).
 
 Each package's doc comment says what it holds. The builder UI (`internal/builder/ui/`) is plain ES modules; pure logic lives in `grid/form/paper/style/panels/palette/wizard/tile.js`, tested by `node --test` (part of `make check`).

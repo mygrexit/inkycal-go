@@ -2,9 +2,8 @@ BIN     := inkycal
 LDFLAGS := -s -w
 PI      ?= pi@inkycal.local
 ARCH    ?= arm64
-LISTEN  ?= 127.0.0.1:8080
 # gofmt of the toolchain pinned in go.mod, on the Go source folders (not tmp/ or dist/).
-GOFMT    = $(shell go env GOROOT)/bin/gofmt
+GOFMT   := $(shell go env GOROOT)/bin/gofmt
 GODIRS  := cmd internal tools deploy
 
 .PHONY: setup dev test lint format check bench wakebench build-arm64 build-armv7 build-armv6 release deploy
@@ -13,11 +12,11 @@ setup:
 	go mod download
 
 # Web builder on the offline demo settings; edits go to the copy in tmp/dev, not to tools/wakebench.
-# make dev LISTEN=0.0.0.0:3000 for the container preview.
+# LISTEN=host:port is passed as --listen.
 dev:
 	mkdir -p tmp/dev
 	[ -f tmp/dev/settings.json ] || cp tools/wakebench/settings.json tmp/dev/settings.json
-	go run ./cmd/inkycal --mode builder --settings tmp/dev/settings.json --state-dir tmp/dev --listen $(LISTEN)
+	go run ./cmd/inkycal --mode builder --settings tmp/dev/settings.json --state-dir tmp/dev $(if $(LISTEN),--listen $(LISTEN))
 
 test:
 	go vet ./...
@@ -32,7 +31,7 @@ lint:
 format:
 	$(GOFMT) -w $(GODIRS)
 
-# Everything CI runs: lint, tests, known vulnerabilities (pinned), builder UI tests.
+# lint, tests, known vulnerabilities (pinned), builder UI tests; CI adds the race and bench runs.
 check: lint
 	go test ./...
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
