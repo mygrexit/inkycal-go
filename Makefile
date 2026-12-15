@@ -2,8 +2,10 @@ BIN     := inkycal
 LDFLAGS := -s -w
 PI      ?= pi@inkycal.local
 ARCH    ?= arm64
-# Tracked and new Go files, without ignored ones (tmp/, dist/).
-GOFILES  = $(shell git ls-files -co --exclude-standard '*.go')
+LISTEN  ?= 127.0.0.1:8080
+# gofmt of the toolchain pinned in go.mod, on the Go source folders (not tmp/ or dist/).
+GOFMT    = $(shell go env GOROOT)/bin/gofmt
+GODIRS  := cmd internal tools deploy
 
 .PHONY: setup dev test lint format check bench wakebench build-arm64 build-armv7 build-armv6 release deploy
 
@@ -11,26 +13,28 @@ setup:
 	go mod download
 
 # Web builder on the offline demo settings; edits go to the copy in tmp/dev, not to tools/wakebench.
+# make dev LISTEN=0.0.0.0:3000 for the container preview.
 dev:
 	mkdir -p tmp/dev
 	[ -f tmp/dev/settings.json ] || cp tools/wakebench/settings.json tmp/dev/settings.json
-	go run ./cmd/inkycal --mode builder --settings tmp/dev/settings.json --state-dir tmp/dev
+	go run ./cmd/inkycal --mode builder --settings tmp/dev/settings.json --state-dir tmp/dev --listen $(LISTEN)
 
 test:
 	go vet ./...
 	go test ./...
 
-# gofmt + static analysis (pinned tool version, no install needed).
+# gofmt + vet + static analysis (pinned tool version, no install needed).
 lint:
-	@test -z "$$(gofmt -l $(GOFILES))" || { echo "not gofmt-formatted, run make format:"; gofmt -l $(GOFILES); exit 1; }
+	@out=$$($(GOFMT) -l $(GODIRS)) || exit 1; test -z "$$out" || { echo "not gofmt-formatted, run make format:"; echo "$$out"; exit 1; }
 	go vet ./...
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
 format:
-	gofmt -w $(GOFILES)
+	$(GOFMT) -w $(GODIRS)
 
-# Everything CI runs: tests, lint, known vulnerabilities (pinned), builder UI tests.
-check: test lint
+# Everything CI runs: lint, tests, known vulnerabilities (pinned), builder UI tests.
+check: lint
+	go test ./...
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 	node --test internal/builder/ui/*.test.mjs
 
