@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,34 @@ func TestLoadURLsAndFiles(t *testing.T) {
 	}
 	if !titles["Zahnarzt"] || !titles["Lokal"] || !titles["Training"] {
 		t.Errorf("titles: %v", titles)
+	}
+}
+
+// A calendar file that is gone or broken must not hide the other calendars either.
+func TestLoadKeepsWorkingCalendarsWhenAFileFails(t *testing.T) {
+	dir := t.TempDir()
+	good, page, gone := filepath.Join(dir, "good.ics"), filepath.Join(dir, "page.ics"), filepath.Join(dir, "gone.ics")
+	testkit.WriteFile(t, good, testICS)
+	testkit.WriteFile(t, page, "<!DOCTYPE html><html><body>Sign in</body></html>")
+	srv := httptest.NewServer(testkit.Answer(testICS))
+	defer srv.Close()
+	from := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	for _, c := range []struct {
+		urls, files []string
+		sources     []int // of the events; none when nothing could be read
+	}{
+		{nil, []string{gone, page, good}, []int{2, 2}},
+		{[]string{srv.URL}, []string{gone}, []int{0, 0}},
+		{nil, []string{gone, page}, nil},
+	} {
+		ev, stale, err := Load(context.Background(), fetch.New(""), c.urls, c.files, from, from.AddDate(0, 0, 1), from.Location())
+		var got []int
+		for _, e := range ev {
+			got = append(got, e.Source)
+		}
+		if !slices.Equal(got, c.sources) || (err != nil) != (c.sources == nil) || stale != (c.sources != nil) {
+			t.Errorf("%d URLs, files %v: events from %v, stale %v, err %v", len(c.urls), c.files, got, stale, err)
+		}
 	}
 }
 

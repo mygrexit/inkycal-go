@@ -454,14 +454,15 @@ func checkCalendar(body []byte) error {
 }
 
 // Load fetches all URLs in parallel (webcal:// is treated as https://), reads all files,
-// and returns the merged, sorted events. stale is true if any URL came from the cache.
+// and returns the merged, sorted events. stale is true if any URL came from the cache or
+// some calendars are missing.
 func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to time.Time, loc *time.Location) ([]Event, bool, error) {
 	type result struct {
 		events []Event
 		stale  bool
 		err    error
 	}
-	results := make([]result, len(urls))
+	results := make([]result, len(urls)+len(files))
 	var wg sync.WaitGroup
 	for i, u := range urls {
 		wg.Add(1)
@@ -491,6 +492,26 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 		}(i, u)
 	}
 	wg.Wait()
+	for i, path := range files {
+		r := &results[len(urls)+i]
+		body, err := os.ReadFile(path)
+		if err != nil {
+			r.err = err
+			continue
+		}
+		if err := checkCalendar(body); err != nil {
+			r.err = fmt.Errorf("%s: %w", path, err)
+			continue
+		}
+		r.events, err = Parse(bytes.NewReader(body), from, to, loc)
+		if err != nil {
+			r.err = fmt.Errorf("%s: %w", path, err)
+			continue
+		}
+		for j := range r.events {
+			r.events[j].Source = len(urls) + i
+		}
+	}
 
 	// A dead calendar must not hide the others: keep what loaded, fail only if nothing did.
 	var all []Event
@@ -505,28 +526,11 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 		stale = stale || r.stale
 	}
 	if len(errs) > 0 {
-		if len(errs) == len(results) && len(files) == 0 {
+		if len(errs) == len(results) {
 			return nil, false, errors.Join(errs...)
 		}
 		slog.Warn("calendar: some sources failed, showing the others", "err", errors.Join(errs...))
 		stale = true
-	}
-	for fi, path := range files {
-		body, err := os.ReadFile(path)
-		if err != nil {
-			return nil, false, err
-		}
-		if err := checkCalendar(body); err != nil {
-			return nil, false, fmt.Errorf("%s: %w", path, err)
-		}
-		ev, err := Parse(bytes.NewReader(body), from, to, loc)
-		if err != nil {
-			return nil, false, fmt.Errorf("%s: %w", path, err)
-		}
-		for j := range ev {
-			ev[j].Source = len(urls) + fi
-		}
-		all = append(all, ev...)
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Start.Before(all[j].Start) })
 	return all, stale, nil
