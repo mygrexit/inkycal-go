@@ -195,7 +195,7 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 	y := l.EventsY + inset/2
 	bottom := l.EventsY + l.EventsH
 	for i, r := range rows {
-		newGroup := i == 0 || r.Date != rows[i-1].Date
+		newGroup := i == 0 || !r.Day.Equal(rows[i-1].Day)
 		if newGroup && i > 0 {
 			y += groupGap
 		}

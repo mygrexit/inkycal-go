@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/ical"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
@@ -161,5 +162,26 @@ func TestNoEventsTextStaysOnTheTile(t *testing.T) {
 		if cut, _ := modulestest.InkIn(c, w-1, l.EventsY, w, c.H); cut {
 			t.Errorf("%d px wide: the text runs off the right edge", w)
 		}
+	}
+}
+
+// A date_format without the day of the month words two Mondays alike; they stay two groups.
+func TestDaysWithTheSameTextStayApart(t *testing.T) {
+	loc := testkit.Berlin(t)
+	at := func(day int) ical.Event {
+		start := time.Date(2026, 10, day, 10, 0, 0, 0, loc)
+		return ical.Event{Title: "Chor", Start: start, End: start.Add(time.Hour)}
+	}
+	common := modulestest.Common(t, `{"size":[460,380],"fontsize":14,"language":"en"}`)
+	mod, err := Def.New(common, json.RawMessage(`{"date_format":"ddd"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := render.NewCanvas(460, 380, render.FontDefault, 14)
+	l := computeLayout(c.W, c.H, c.LineHeight(), true, 5)
+	mod.(*Module).drawEvents(c, l, time.Date(2026, 10, 10, 9, 0, 0, 0, loc), []ical.Event{at(12), at(19)})
+	second := l.EventsY + l.Body*3/2 + l.Body/2 // below the first row
+	if named, _ := modulestest.InkIn(c, 0, second, 2*l.Body, c.H); !named {
+		t.Error("the second Monday is listed without its day")
 	}
 }
