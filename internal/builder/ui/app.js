@@ -442,6 +442,7 @@ function startDrag(e) {
   const i = Number(tile.dataset.index);
   const entry = modules()[i];
   if (state.selected !== i) select(i);
+  else tile.focus({ preventScroll: true }); // not by itself, see preventDefault below
   const edge = e.target.classList.contains("handle") ? e.target.dataset.edge : "";
   drag = { i, edge, x: e.clientX, y: e.clientY, from: entry.config.cell, to: entry.config.cell, min: spansFor(entry), tile: null };
   const t = document.querySelector(`.tile[data-index="${i}"]`);
@@ -1299,7 +1300,13 @@ function onKey(e) {
     save();
     return;
   }
-  if (typing || state.selected < 0) return;
+  if (typing || state.selected < 0 || document.querySelector("dialog[open]")) return;
+  if (e.key === "Escape") {
+    select(-1);
+    return;
+  }
+  // with the focus on a button the keys are not meant for the tile
+  if (document.activeElement !== document.body && !document.activeElement?.closest(".tile")) return;
   const entry = modules()[state.selected];
   const g = grid();
   const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -1310,8 +1317,6 @@ function onKey(e) {
   } else if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
     removeSelected();
-  } else if (e.key === "Escape") {
-    select(-1);
   }
 }
 
