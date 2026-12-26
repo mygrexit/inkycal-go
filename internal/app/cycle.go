@@ -54,6 +54,7 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	frame, err := c.draw(ctx)
 	if ctx.Err() != nil { // stopped: the page only says that the modules were
 		panel.release()
+		c.setAlarm(context.WithoutCancel(ctx)) // the device may be shutting down
 		return c.res, ctx.Err()
 	}
 	var todo refresh // without a page the panel only goes back to sleep

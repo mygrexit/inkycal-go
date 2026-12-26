@@ -490,3 +490,21 @@ func TestHangingModuleDoesNotKeepTheDeviceAwake(t *testing.T) {
 		time.Sleep(24 * time.Hour) // the module has to end before the test does
 	})
 }
+
+// Someone who shuts the device down while it fetches stops the service first. Without a new
+// alarm the RTC keeps the one that just woke the device and repeats it only the next day.
+func TestStoppedCycleStillSetsTheAlarm(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o, _, p, s := testOptions(t, "Wait")
+		o.Now = time.Now
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		res, err := RunCycle(ctx, o)
+		if err == nil || res.PowerOff || s.offs() != 0 {
+			t.Errorf("err %v, power off %v, want a stopped cycle that leaves the power alone", err, res.PowerOff)
+		}
+		if len(p.alarms) != 1 || !p.alarms[0].Equal(res.Wake) {
+			t.Errorf("alarms %v, want one at %v", p.alarms, res.Wake)
+		}
+	})
+}
