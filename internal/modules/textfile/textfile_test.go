@@ -1,12 +1,10 @@
 package textfile
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +14,7 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 const sample = "# Wochenplan\n" +
@@ -82,9 +81,9 @@ func TestLayoutHangingIndent(t *testing.T) {
 	c := render.NewCanvas(300, 600, render.FontRegular, 20)
 	m := newMetrics(c, 20)
 	ps := parse("- ein ziemlich langer Listenpunkt, der sicher umbricht und weitergeht")
-	lines, next, cut := layout(c, ps, m, c.H)
-	if next != 1 || cut || len(lines) < 2 {
-		t.Fatalf("lines %+v next %d cut %v", lines, next, cut)
+	lines, next := layout(c, ps, m, c.H)
+	if next != 1 || len(lines) < 2 || strings.HasSuffix(lines[len(lines)-1].Text, "…") {
+		t.Fatalf("lines %+v next %d", lines, next)
 	}
 	if lines[0].Marker != "•" || lines[1].Marker != "" || lines[0].X != lines[1].X || lines[0].MarkerX >= lines[0].X {
 		t.Errorf("no hanging indent: %+v", lines)
@@ -100,7 +99,7 @@ func TestDrawCountsRest(t *testing.T) {
 	c := render.NewCanvas(904, 140, render.FontRegular, 20)
 	m := newMetrics(c, 20)
 	ps := parse(sample)
-	lines, next, _ := layout(c, ps, m, c.H-m.step)
+	lines, next := layout(c, ps, m, c.H-m.step)
 	if next >= len(ps) {
 		t.Fatal("sample fits a 140 px band; test needs overflow")
 	}
@@ -119,7 +118,7 @@ func TestDrawCountsRest(t *testing.T) {
 func TestDeepIndentStaysOnTheTile(t *testing.T) {
 	c := render.NewCanvas(200, 100, render.FontRegular, 14)
 	for _, text := range []string{strings.Repeat(" ", 40) + "Restmüll", strings.Repeat("\t", 9) + "- Restmüll"} {
-		lines, _, _ := layout(c, parse(text), newMetrics(c, 14), c.H)
+		lines, _ := layout(c, parse(text), newMetrics(c, 14), c.H)
 		if len(lines) != 1 || lines[0].Text != "Restmüll" || lines[0].X+c.Advance("Restmüll", lines[0].Style) > c.W {
 			t.Errorf("%q is set as %+v", text, lines)
 		}
@@ -141,15 +140,13 @@ func TestSmallTileShowsALine(t *testing.T) {
 func TestGenerateLocalAndRemote(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "notes.txt")
-	if err := os.WriteFile(path, []byte(sample), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, path, sample)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/notes.txt" {
 			http.NotFound(w, r)
 			return
 		}
-		fmt.Fprint(w, sample)
+		testkit.Reply(w, sample)
 	}))
 	defer srv.Close()
 	common := modulestest.Common(t, `{"size":[924,640],"padding_x":10,"padding_y":20,"fontsize":20,"language":"de"}`)
@@ -159,7 +156,7 @@ func TestGenerateLocalAndRemote(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")}
-		c, err := m.Generate(context.Background(), env)
+		c, err := m.Generate(t.Context(), env)
 		if err != nil {
 			t.Fatalf("%s: %v", src, err)
 		}
@@ -172,7 +169,7 @@ func TestGenerateLocalAndRemote(t *testing.T) {
 	}
 	for _, src := range []string{filepath.Join(dir, "missing.txt"), srv.URL + "/missing.txt"} {
 		m, _ := Def.New(common, json.RawMessage(fmt.Sprintf(`{"filepath":%q}`, src)))
-		if _, err := m.Generate(context.Background(), &modules.Env{Fetch: fetch.New("")}); err == nil {
+		if _, err := m.Generate(t.Context(), &modules.Env{Fetch: fetch.New("")}); err == nil {
 			t.Errorf("%s: missing file not reported", src)
 		}
 	}

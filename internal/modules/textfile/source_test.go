@@ -1,7 +1,6 @@
 package textfile
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -13,44 +12,28 @@ import (
 	"inkycal/internal/render"
 )
 
-func common(t *testing.T) config.Common {
-	t.Helper()
-	c, err := config.ParseCommon(json.RawMessage(`{"size":[600,300],"padding_x":10,"padding_y":10,"fontsize":20,"language":"de"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
-
-func inked(c *render.Canvas) bool {
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			if b, _ := c.InkAt(x, y); b {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func TestTypedText(t *testing.T) {
+	common := modulestest.Common(t, `{"size":[600,300],"padding_x":10,"padding_y":10,"fontsize":20,"language":"de"}`)
 	for _, raw := range []string{
 		`{"source":"text","text":"# Einkauf\n- Milch"}`,
 		`{"text":"Hallo Welt"}`, // source defaults to text when text is set
 	} {
-		m, err := Def.New(common(t), json.RawMessage(raw))
+		m, err := Def.New(common, json.RawMessage(raw))
 		if err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		c, err := m.Generate(context.Background(), &modules.Env{Now: time.Now()})
-		if err != nil || !inked(c) {
-			t.Errorf("%s: err %v inked %v", raw, err, c != nil && inked(c))
+		c, err := m.Generate(t.Context(), &modules.Env{Now: time.Now()})
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		if black, _ := modulestest.InkIn(c, 0, 0, c.W, c.H); !black {
+			t.Errorf("%s: nothing drawn", raw)
 		}
 	}
-	if _, err := Def.New(common(t), json.RawMessage(`{"source":"text"}`)); err == nil || !strings.Contains(err.Error(), "text is missing") {
+	if _, err := Def.New(common, json.RawMessage(`{"source":"text"}`)); err == nil || !strings.Contains(err.Error(), "text is missing") {
 		t.Errorf("empty text: %v", err)
 	}
-	if _, err := Def.New(common(t), json.RawMessage(`{"source":"url"}`)); err == nil || !strings.Contains(err.Error(), "filepath is missing") {
+	if _, err := Def.New(common, json.RawMessage(`{"source":"url"}`)); err == nil || !strings.Contains(err.Error(), "filepath is missing") {
 		t.Errorf("url without address: %v", err)
 	}
 }
@@ -80,7 +63,7 @@ func TestShapesOnePerDay(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return m.Generate(context.Background(), &modules.Env{Now: time.Now()})
+		return m.Generate(t.Context(), &modules.Env{Now: time.Now()})
 	})
 }
 
@@ -90,8 +73,8 @@ func TestOneLineFillsTheTile(t *testing.T) {
 	c := render.NewCanvas(400, 500, render.FontRegular, 12)
 	drawLine(c, "Be kind.", 12)
 	top, bottom, left, right := c.H, -1, c.W, -1
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			if b, _ := c.InkAt(x, y); b {
 				top, bottom, left, right = min(top, y), max(bottom, y), min(left, x), max(right, x)
 			}
