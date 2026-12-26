@@ -23,18 +23,12 @@ const (
 // cycle is one update on its way from waking up to the power decision.
 type cycle struct {
 	*Options
-	start time.Time
-	now   time.Time // the time the page is drawn for
-	saved state.State
-	power power
-	res   Result
-}
-
-// power is what decides whether the device may switch itself off.
-type power struct {
-	alarmSet bool // the RTC will wake it again
-	plugged  bool // USB power
-	radioOff bool // switched off for the refresh, because it will
+	start    time.Time
+	now      time.Time // the time the page is drawn for
+	saved    state.State
+	alarmSet bool // the RTC will wake the device again
+	radioOff bool // for the refresh, because the device powers off afterwards
+	res      Result
 }
 
 // RunCycle renders and shows one update. The returned Result is valid even when err != nil.
@@ -67,7 +61,7 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 		refreshed <- nil
 	}(c.res.Refreshed)
 	c.setAlarm(ctx)
-	c.switchRadioOff()
+	c.switchRadioOff(ctx)
 	err = <-refreshed
 	c.res.Timings.Display = time.Since(c.start) - c.res.Timings.Modules - c.res.Timings.Render
 	c.renewAlarm(ctx)
@@ -166,35 +160,40 @@ func (c *cycle) setAlarm(ctx context.Context) {
 	if err != nil {
 		slog.Error("setting wake-up alarm failed, staying on", "err", err)
 	}
-	c.power.alarmSet = err == nil
-	c.power.plugged, _ = c.PiSugar.PowerPlugged(ctx) // unsupported on old models → false
+	c.alarmSet = err == nil
 }
 
 // renewAlarm moves an alarm that passed or nearly passed during the cycle: modules,
 // calibration or a cold panel can take longer than minSleep, and an alarm in the past
 // (alarmEveryDay) would only wake the device the next day.
 func (c *cycle) renewAlarm(ctx context.Context) {
-	if !c.power.alarmSet || c.res.Wake.Sub(c.Now()) >= minSleep {
+	if !c.alarmSet || c.res.Wake.Sub(c.Now()) >= minSleep {
 		return
 	}
 	c.res.Wake = nextWake(c.Settings, c.Now().In(c.Loc))
 	if err := c.PiSugar.SetAlarm(ctx, c.res.Wake, alarmEveryDay); err != nil {
 		slog.Error("re-setting wake-up alarm failed, staying on", "err", err)
-		c.power.alarmSet = false
+		c.alarmSet = false
 	}
 }
 
-func (c *cycle) mayPowerOff() bool {
-	return c.PiSugar != nil && bool(c.Settings.ShutdownAfterRun) && c.power.alarmSet && !c.System.Maintenance() && !c.power.plugged
+// staysOn reports what keeps the device on between two updates: no battery mode, the
+// maintenance file or USB power.
+func (o *Options) staysOn(ctx context.Context) bool {
+	if o.PiSugar == nil || !bool(o.Settings.ShutdownAfterRun) || o.System.Maintenance() {
+		return true
+	}
+	plugged, _ := o.PiSugar.PowerPlugged(ctx) // unsupported on old models → false
+	return plugged
 }
 
 // switchRadioOff saves the radio's power during the refresh (~50 s on the 12.48") when the
 // device powers off afterwards: nothing needs the network any more.
-func (c *cycle) switchRadioOff() {
-	if c.Network == nil || !c.mayPowerOff() {
+func (c *cycle) switchRadioOff(ctx context.Context) {
+	if c.Network == nil || !c.alarmSet || c.staysOn(ctx) {
 		return
 	}
-	c.power.radioOff = true
+	c.radioOff = true
 	if err := c.Network.RadioOff(); err != nil {
 		slog.Warn("switching the radio off failed", "err", err)
 		return
@@ -202,11 +201,12 @@ func (c *cycle) switchRadioOff() {
 	slog.Info("radio off for the refresh, powering off afterwards")
 }
 
-// decidePower settles whether the device powers off. It stays on when the service was
-// stopped during the cycle: someone works on it.
+// decidePower settles whether the device powers off. It looks again at what keeps it on,
+// which may have changed during the refresh, and stays on when the service was stopped:
+// someone works on it.
 func (c *cycle) decidePower(ctx context.Context) {
-	c.res.PowerOff = c.mayPowerOff() && ctx.Err() == nil
-	if c.power.radioOff && !c.res.PowerOff { // staying on after all: keep the device reachable
+	c.res.PowerOff = c.alarmSet && !c.staysOn(ctx) && ctx.Err() == nil
+	if c.radioOff && !c.res.PowerOff { // staying on after all: keep the device reachable
 		if err := c.Network.RadioOn(); err != nil {
 			slog.Error("switching the radio back on failed", "err", err)
 		}

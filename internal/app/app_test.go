@@ -310,17 +310,33 @@ func TestStoppedCycleLeavesPanelAndPowerAlone(t *testing.T) {
 	}
 }
 
-// stopWhileShowing is a panel during whose refresh the service is stopped.
-type stopWhileShowing struct {
+// eventDuringShow is a panel during whose refresh something happens.
+type eventDuringShow struct {
 	*fakeDisplay
 	radioOff <-chan struct{}
-	stop     func()
+	event    func()
 }
 
-func (d stopWhileShowing) Show(f render.Frame) error {
+func (d eventDuringShow) Show(f render.Frame) error {
 	<-d.radioOff
-	d.stop()
+	d.event()
 	return d.fakeDisplay.Show(f)
+}
+
+// Plugging in USB power is the way back in, also while the panel refreshes, which is when one
+// sees that the Pi is awake (51 s on the 12.48").
+func TestUSBPluggedInDuringRefreshKeepsDeviceOn(t *testing.T) {
+	o, d, p, _ := testOptions(t, "Dot")
+	n := &fakeNetwork{up: true, offCh: make(chan struct{})} // radio off: the cycle means to power off
+	o.Network = n
+	o.Display = eventDuringShow{d, n.offCh, func() { p.set(func() { p.plugged = true }) }}
+	res, err := RunCycle(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.PowerOff || n.on != 2 {
+		t.Errorf("power off %v, radio switched on %d times, want 2 (start, staying on)", res.PowerOff, n.on)
+	}
 }
 
 // Stopped after the radio went off for the refresh: it comes back on, or the Pi would run on
@@ -329,7 +345,7 @@ func TestStopDuringRefreshSwitchesRadioBackOn(t *testing.T) {
 	o, d, _, s := testOptions(t, "Dot")
 	n := &fakeNetwork{up: true, offCh: make(chan struct{})}
 	ctx, cancel := context.WithCancel(t.Context())
-	o.Network, o.Display = n, stopWhileShowing{d, n.offCh, cancel}
+	o.Network, o.Display = n, eventDuringShow{d, n.offCh, cancel}
 	if err := Loop(ctx, o); !errors.Is(err, context.Canceled) {
 		t.Errorf("loop returned %v", err)
 	}
