@@ -1,11 +1,12 @@
 package stocks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
+	"sync"
 
 	"inkycal/internal/fetch"
 )
@@ -54,7 +55,6 @@ type chartResponse struct {
 		Result []struct {
 			Meta struct {
 				Currency           string   `json:"currency"`
-				Symbol             string   `json:"symbol"`
 				ShortName          string   `json:"shortName"`
 				LongName           string   `json:"longName"`
 				InstrumentType     string   `json:"instrumentType"`
@@ -92,22 +92,19 @@ func parseChart(ticker string, r chartResponse) (quote, error) {
 	}
 	res := r.Chart.Result[0]
 	m := res.Meta
-	q := quote{Name: m.ShortName, Currency: m.Currency, Index: m.InstrumentType == "INDEX", Precision: 2}
-	if p := m.RegularMarketPct; p != nil && !math.IsNaN(*p) && !math.IsInf(*p, 0) {
-		q.DayPct = p
-	}
-	if q.Name == "" {
-		q.Name = m.LongName
-	}
-	if q.Name == "" {
-		q.Name = ticker
+	q := quote{
+		Name:      cmp.Or(m.ShortName, m.LongName, ticker),
+		Currency:  m.Currency,
+		Index:     m.InstrumentType == "INDEX",
+		Precision: 2,
+		DayPct:    m.RegularMarketPct,
 	}
 	if m.PriceHint != nil && *m.PriceHint >= 0 && *m.PriceHint <= 6 {
 		q.Precision = *m.PriceHint
 	}
 	if len(res.Indicators.Quote) > 0 {
 		for _, c := range res.Indicators.Quote[0].Close {
-			if c != nil && !math.IsNaN(*c) && !math.IsInf(*c, 0) {
+			if c != nil {
 				q.Closes = append(q.Closes, *c)
 			}
 		}
@@ -144,10 +141,9 @@ type result struct {
 // battery wake) and keeps their order.
 func fetchAll(ctx context.Context, fc *fetch.Client, tickers []string) []result {
 	out := make([]result, len(tickers))
-	done := make(chan struct{})
+	var wg sync.WaitGroup
 	for i, t := range tickers {
-		go func() {
-			defer func() { done <- struct{}{} }()
+		wg.Go(func() {
 			var answer chartResponse
 			stale, err := fc.GetJSON(ctx, chartURL(t), nil, &answer)
 			if err != nil {
@@ -156,11 +152,9 @@ func fetchAll(ctx context.Context, fc *fetch.Client, tickers []string) []result 
 			}
 			out[i].Stale = stale
 			out[i].Quote, out[i].Err = parseChart(t, answer)
-		}()
+		})
 	}
-	for range tickers {
-		<-done
-	}
+	wg.Wait()
 	return out
 }
 

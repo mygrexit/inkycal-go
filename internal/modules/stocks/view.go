@@ -2,6 +2,7 @@ package stocks
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -187,19 +188,13 @@ func sparkline(c *render.Canvas, vs []float64, x, y, w, h int, ink render.Ink) {
 	}
 }
 
-// sparkPoints maps vs onto 0..w × 0..h, the highest value at the top.
+// sparkPoints maps vs, two values or more, onto 0..w × 0..h, the highest value at the top.
 // A flat series sits in the middle.
 func sparkPoints(vs []float64, w, h int) [][2]int {
-	lo, hi := vs[0], vs[0]
-	for _, v := range vs {
-		lo, hi = min(lo, v), max(hi, v)
-	}
+	lo, hi := slices.Min(vs), slices.Max(vs)
 	pts := make([][2]int, len(vs))
 	for i, v := range vs {
-		px := 0
-		if len(vs) > 1 {
-			px = int(math.Round(float64(i) * float64(w) / float64(len(vs)-1)))
-		}
+		px := int(math.Round(float64(i*w) / float64(len(vs)-1)))
 		py := h / 2
 		if hi > lo {
 			py = int(math.Round((hi - v) / (hi - lo) * float64(h)))
