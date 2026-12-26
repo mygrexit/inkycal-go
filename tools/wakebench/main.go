@@ -49,7 +49,7 @@ func run(ctx context.Context, base string, n int, settings string, maxSlower flo
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
 
 	oldBin, newBin := filepath.Join(tmp, "old"), filepath.Join(tmp, "new")
 	tree := filepath.Join(tmp, "tree")
@@ -101,11 +101,10 @@ func build(ctx context.Context, dir, out string) error {
 }
 
 func dryRun(ctx context.Context, bin, settings, tmp string) (time.Duration, error) {
-	state, err := os.MkdirTemp(tmp, "state-")
+	state, err := os.MkdirTemp(tmp, "state-") // goes with tmp
 	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(state)
 	cmd := exec.CommandContext(ctx, bin, "--mode", "dry-run", "--settings", settings,
 		"--out", filepath.Join(state, "out.png"), "--state-dir", state)
 	start := time.Now()
