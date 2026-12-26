@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"inkycal/internal/config"
+	"inkycal/internal/fetch"
 	"inkycal/internal/i18n"
 	"inkycal/internal/modules"
 	"inkycal/internal/render"
@@ -48,10 +49,7 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if p == "" {
 		return nil, modules.Missing("filepath")
 	}
-	lower := strings.ToLower(p)
-	m.path = p
-	// upstream only treats https:// as remote; plain http is accepted too
-	m.remote = strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")
+	m.path, m.remote = p, fetch.IsURL(p) // upstream only takes https:// as remote
 	return m, nil
 })
 

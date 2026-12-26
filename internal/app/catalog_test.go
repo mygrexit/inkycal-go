@@ -4,7 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
+	"strings"
 	"testing"
 
 	"inkycal/internal/modules"
@@ -23,7 +24,7 @@ func TestCatalogMatchesRegistry(t *testing.T) {
 			t.Errorf("Registry has %q without Meta in Catalog", name)
 		}
 	}
-	if !sort.SliceIsSorted(Catalog, func(i, j int) bool { return Catalog[i].Title < Catalog[j].Title }) {
+	if !slices.IsSortedFunc(Catalog, func(a, b modules.Meta) int { return strings.Compare(a.Title, b.Title) }) {
 		t.Error("Catalog is not sorted by title")
 	}
 }

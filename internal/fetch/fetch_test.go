@@ -235,3 +235,14 @@ func TestGetParsed(t *testing.T) {
 type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+func TestIsURL(t *testing.T) {
+	for s, want := range map[string]bool{
+		"https://a.org/x": true, "http://192.168.1.5/x": true, "Https://a.org": true, "HTTP://a.org": true,
+		"/home/pi/a.txt": false, "a.txt": false, "": false, "ftp://a.org": false, "https:/a.org": false, "/x/http://a": false,
+	} {
+		if got := IsURL(s); got != want {
+			t.Errorf("IsURL(%q) = %v", s, got)
+		}
+	}
+}

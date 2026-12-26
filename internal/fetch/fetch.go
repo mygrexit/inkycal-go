@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	neturl "net/url"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,12 @@ type Client struct {
 	Backoff  time.Duration // wait before the 2nd try, doubled each time
 	FreshFor time.Duration // > 0: a cached copy younger than this is served without a request (builder)
 	NoStale  bool          // a failed request is an error even with a cached copy (builder's address test)
+}
+
+// IsURL tells a web address from the path of a file. Phone keyboards write "Https://".
+func IsURL(s string) bool {
+	scheme, _, ok := strings.Cut(s, "://")
+	return ok && (strings.EqualFold(scheme, "https") || strings.EqualFold(scheme, "http"))
 }
 
 type Result struct {

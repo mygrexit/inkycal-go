@@ -76,8 +76,8 @@ func TestAutoFontFixture(t *testing.T) {
 		t.Errorf("fixture rule %+v, Go has %+v: update ui/testdata/autofont.json (and autoFont in ui/grid.js if the formula changed)", fx.Rule, modules.AutoFont)
 	}
 	for _, c := range fx.Cases {
-		if got := modules.AutoFontSize(c[0], c[1]); got != c[2] {
-			t.Errorf("AutoFontSize(%d, %d) = %d, fixture says %d", c[0], c[1], got, c[2])
+		if got := modules.AutoFont.Size(c[0], c[1]); got != c[2] {
+			t.Errorf("AutoFont.Size(%d, %d) = %d, fixture says %d", c[0], c[1], got, c[2])
 		}
 	}
 }

@@ -91,6 +91,3 @@ var AutoFont = FontRule{HDiv: 9, WDiv: 40, Min: 12, Max: 32}
 func (r FontRule) Size(innerW, innerH int) int {
 	return max(r.Min, min(r.Max, innerH/r.HDiv, innerW/r.WDiv))
 }
-
-// AutoFontSize suggests a body size for a module's inner area (AutoFont).
-func AutoFontSize(innerW, innerH int) int { return AutoFont.Size(innerW, innerH) }

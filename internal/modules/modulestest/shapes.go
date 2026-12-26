@@ -42,7 +42,7 @@ func Shapes(t *testing.T, m modules.Meta, gen func(c config.Common) (*render.Can
 	picture := Pictures(t)
 	for _, s := range ShapesFor(m) {
 		c := config.Common{Size: [2]int{s.W + 20, s.H + 20}, PaddingX: 10, PaddingY: 10,
-			FontSize: config.FlexInt(modules.AutoFontSize(s.W, s.H)), Language: "de"}
+			FontSize: config.FlexInt(modules.AutoFont.Size(s.W, s.H)), Language: "de"}
 		cv, err := func() (cv *render.Canvas, err error) {
 			defer func() {
 				if r := recover(); r != nil {

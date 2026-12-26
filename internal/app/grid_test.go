@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 
@@ -74,7 +74,7 @@ func TestComposeGridSizesModulesFromCells(t *testing.T) {
 	if _, err := Compose(context.Background(), o.composeOptions(), o.Now()); err != nil {
 		t.Fatal(err)
 	}
-	sort.Slice(sizes, func(i, j int) bool { return sizes[i][1] > sizes[j][1] })
+	slices.SortFunc(sizes, func(a, b [2]int) int { return b[1] - a[1] })
 	if len(sizes) != 2 || sizes[0] != [2]int{240, 760} || sizes[1] != [2]int{240, 380} {
 		t.Errorf("sizes = %v", sizes)
 	}

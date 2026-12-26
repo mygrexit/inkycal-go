@@ -19,7 +19,7 @@ func TestCheckMinSize(t *testing.T) {
 	}
 }
 
-func TestAutoFontSize(t *testing.T) {
+func TestAutoFont(t *testing.T) {
 	cases := []struct{ w, h, want int }{
 		{904, 624, 22}, // the user's calendar: width-bound
 		{904, 250, 22},
@@ -27,8 +27,8 @@ func TestAutoFontSize(t *testing.T) {
 		{2000, 2000, 32}, // ceiling
 	}
 	for _, c := range cases {
-		if got := AutoFontSize(c.w, c.h); got != c.want {
-			t.Errorf("AutoFontSize(%d, %d) = %d, want %d", c.w, c.h, got, c.want)
+		if got := AutoFont.Size(c.w, c.h); got != c.want {
+			t.Errorf("AutoFont.Size(%d, %d) = %d, want %d", c.w, c.h, got, c.want)
 		}
 	}
 }
