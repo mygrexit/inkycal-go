@@ -28,6 +28,19 @@ type owm3h struct {
 	H3 float64 `json:"3h"`
 }
 
+type owmWind struct {
+	Speed float64  `json:"speed"`
+	Gust  *float64 `json:"gust"`
+}
+
+// peak is the gust, or the mean speed when none is reported.
+func (w owmWind) peak() float64 {
+	if w.Gust != nil {
+		return *w.Gust
+	}
+	return w.Speed
+}
+
 type owmCurrent struct {
 	Weather []owmWeather `json:"weather"`
 	Main    struct {
@@ -35,11 +48,8 @@ type owmCurrent struct {
 		FeelsLike float64 `json:"feels_like"`
 		Humidity  int     `json:"humidity"`
 	} `json:"main"`
-	Wind struct {
-		Speed float64  `json:"speed"`
-		Gust  *float64 `json:"gust"`
-	} `json:"wind"`
-	Sys struct {
+	Wind owmWind `json:"wind"`
+	Sys  struct {
 		Sunrise int64 `json:"sunrise"`
 		Sunset  int64 `json:"sunset"`
 	} `json:"sys"`
@@ -52,12 +62,9 @@ type owmForecast struct {
 			Temp float64 `json:"temp"`
 		} `json:"main"`
 		Weather []owmWeather `json:"weather"`
-		Wind    struct {
-			Speed float64  `json:"speed"`
-			Gust  *float64 `json:"gust"`
-		} `json:"wind"`
-		Rain owm3h `json:"rain"`
-		Snow owm3h `json:"snow"`
+		Wind    owmWind      `json:"wind"`
+		Rain    owm3h        `json:"rain"`
+		Snow    owm3h        `json:"snow"`
 	} `json:"list"`
 }
 
@@ -117,17 +124,13 @@ func getCurrent(ctx context.Context, fc *fetch.Client, u string, loc *time.Locat
 	if len(raw.Weather) == 0 {
 		return Current{}, false, problem.Mark(problem.BadResponse, errors.New("current: response has no weather entry"))
 	}
-	wind := raw.Wind.Speed
-	if raw.Wind.Gust != nil {
-		wind = *raw.Wind.Gust
-	}
 	cur := Current{
 		Icon:        raw.Weather[0].Icon,
 		Description: raw.Weather[0].Description,
 		Temp:        raw.Main.Temp,
 		FeelsLike:   raw.Main.FeelsLike,
 		Humidity:    raw.Main.Humidity,
-		WindMPS:     wind,
+		WindMPS:     raw.Wind.peak(),
 		WindMean:    raw.Wind.Speed,
 	}
 	if raw.Sys.Sunrise != 0 && raw.Sys.Sunset != 0 { // 0 in polar day or night
@@ -147,16 +150,12 @@ func getForecast(ctx context.Context, fc *fetch.Client, u string, loc *time.Loca
 		if len(f.Weather) == 0 {
 			continue
 		}
-		gust := f.Wind.Speed
-		if f.Wind.Gust != nil {
-			gust = *f.Wind.Gust
-		}
 		points = append(points, Point{
 			Time:   time.Unix(f.Dt, 0).In(loc),
 			Temp:   f.Main.Temp,
 			Icon:   f.Weather[0].Icon,
 			Wind:   f.Wind.Speed,
-			Gust:   gust,
+			Gust:   f.Wind.peak(),
 			Precip: f.Rain.H3 + f.Snow.H3,
 		})
 	}
