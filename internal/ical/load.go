@@ -44,6 +44,11 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 	results := make([]result, len(urls)+len(files))
 	read := func(source int, name string, body []byte) {
 		r := &results[source]
+		defer func() { // nobody above can recover in this goroutine: the program would end without a wake alarm
+			if p := recover(); p != nil {
+				r.err = fmt.Errorf("%s panicked: %v", name, p)
+			}
+		}()
 		if err := checkCalendar(body); err != nil {
 			r.err = fmt.Errorf("%s: %w", name, err)
 			return

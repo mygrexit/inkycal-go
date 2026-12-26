@@ -82,6 +82,32 @@ func TestLoadKeepsWorkingCalendarsWhenAFileFails(t *testing.T) {
 	}
 }
 
+// rrule-go panics on a weekly event in the year 0. That must not end the program, which
+// has yet to set the wake alarm, nor hide the other calendars.
+func TestLoadSurvivesAPanic(t *testing.T) {
+	const year0 = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:00000101\nRRULE:FREQ=WEEKLY\nSUMMARY:x\nEND:VEVENT\nEND:VCALENDAR\n"
+	bad, good := httptest.NewServer(testkit.Answer(year0)), httptest.NewServer(testkit.Answer(testICS))
+	defer bad.Close()
+	defer good.Close()
+	file := filepath.Join(t.TempDir(), "bad.ics")
+	testkit.WriteFile(t, file, year0)
+	from := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	load := func(urls, files []string) ([]Event, bool, error) {
+		return Load(t.Context(), fetch.New(""), urls, files, from, from.AddDate(0, 0, 1), from.Location())
+	}
+
+	ev, stale, err := load([]string{bad.URL, good.URL}, []string{file})
+	if err != nil || len(ev) != 2 || !stale {
+		t.Errorf("next to a good calendar: %d events, stale %v, err %v; want 2, true, none", len(ev), stale, err)
+	}
+	_, _, err = load([]string{bad.URL}, []string{file})
+	for _, want := range []string{"calendar 1 panicked: ", file + " panicked: "} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("on its own: err %v, want %q", err, want)
+		}
+	}
+}
+
 func TestLoadFailsWithoutCache(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
