@@ -3,6 +3,7 @@ package fetch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -263,3 +264,29 @@ func TestTooLargeAnswerIsAnError(t *testing.T) {
 type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+// Many servers repeat the address they were asked for on their error page, and with it the
+// secret of a private calendar or the API key.
+func TestErrorPageDoesNotShowTheSecrets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprintf(w, "<h1>Not Found</h1>%s with %s was not found", r.URL, r.Header.Get("Authorization"))
+	}))
+	defer srv.Close()
+	header := http.Header{"Authorization": {"Bearer secret-4"}}
+	_, err := newTestClient(t).Get(t.Context(), srv.URL+"/ical/private-secret1/public-calendars/secret2.ics?lang=de&key=secret%2F3", header)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, msg := range []string{err.Error(), RedactText(err.Error())} {
+		if strings.Contains(msg, "secret") {
+			t.Errorf("a secret in the error: %s", msg)
+		}
+	}
+	if msg := RedactText(err.Error()); strings.Contains(msg, "……") {
+		t.Errorf("hidden twice: %s", msg)
+	}
+	if !strings.Contains(err.Error(), "Not Found") || !strings.Contains(err.Error(), "lang=de") {
+		t.Errorf("the page is not in the error: %v", err)
+	}
+}

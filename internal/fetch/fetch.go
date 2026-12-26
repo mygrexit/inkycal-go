@@ -209,10 +209,8 @@ func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
 		return nil, fmt.Errorf("%s %s: %w", r.method, redact(r.url), &BadResponseError{Err: fmt.Errorf("answer larger than %d MiB", maxBody>>20)})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		snippet := string(body)
-		if len(snippet) > 200 {
-			snippet = snippet[:200]
-		}
+		snippet := r.hideSecrets(string(body))
+		snippet = snippet[:min(len(snippet), 200)]
 		method := r.method
 		if method == http.MethodGet {
 			method = "" // the zero value reads as GET
@@ -321,21 +319,59 @@ func redact(url string) string {
 	if i := strings.LastIndexByte(segs[0], '@'); i >= 0 { // segs[0] is the host
 		segs[0] = "…" + segs[0][i:]
 	}
-	for i := 1; i < len(segs); i++ {
-		// a token may be followed by an extension (".ics") or by text after the URL (":")
-		s := segs[i]
-		j := strings.IndexFunc(s, func(r rune) bool { return !isTokenRune(r) })
-		if j < 0 {
-			j = len(s)
+	prev := segs[0]
+	for i, seg := range segs[1:] {
+		if tok := secretIn(prev, seg); tok != "" {
+			segs[i+1] = "…" + seg[len(tok):]
+			if strings.HasPrefix(tok, "private-") {
+				segs[i+1] = "private-" + segs[i+1]
+			}
 		}
-		switch tok, tail := s[:j], s[j:]; {
-		case strings.HasPrefix(tok, "private-"):
-			segs[i] = "private-…" + tail
-		case segs[i-1] == "public-calendars" || len(tok) >= 16 && isToken(tok):
-			segs[i] = "…" + tail
-		}
+		prev = seg
 	}
 	return scheme + "://" + strings.Join(segs, "/")
+}
+
+// secretIn returns the token a path segment starts with, "" for an ordinary segment.
+// After it may come an extension (".ics") or the text after the URL (":").
+func secretIn(prev, seg string) string {
+	tok := seg
+	if i := strings.IndexFunc(seg, func(r rune) bool { return !isTokenRune(r) }); i >= 0 {
+		tok = seg[:i]
+	}
+	if len(tok) > len("private-") && strings.HasPrefix(tok, "private-") || prev == "public-calendars" || len(tok) >= 16 && isToken(tok) {
+		return tok
+	}
+	return ""
+}
+
+// hideSecrets blanks what Redact hides of the request's address, and its key, in an
+// answer: many error pages repeat the address they were asked for.
+func (r request) hideSecrets(answer string) string {
+	u, err := neturl.Parse(r.url)
+	if err != nil {
+		return answer // no answer comes from such an address
+	}
+	secrets := []string{strings.TrimPrefix(r.header.Get("Authorization"), "Bearer ")}
+	if password, ok := u.User.Password(); ok {
+		secrets = append(secrets, password)
+	}
+	for _, values := range u.Query() {
+		for _, v := range values {
+			secrets = append(secrets, v, neturl.QueryEscape(v))
+		}
+	}
+	prev := ""
+	for seg := range strings.SplitSeq(u.Path, "/") {
+		secrets = append(secrets, secretIn(prev, seg))
+		prev = seg
+	}
+	for _, secret := range secrets {
+		if len(secret) >= 6 { // shorter ones ("de") are no keys, and would garble the text
+			answer = strings.ReplaceAll(answer, secret, "…")
+		}
+	}
+	return answer
 }
 
 func isTokenRune(r rune) bool {
