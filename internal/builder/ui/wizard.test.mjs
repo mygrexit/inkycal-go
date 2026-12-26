@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateDays, refreshSeconds, SCHEDULES, applySchedule, applyTemplate, templateFits } from "./wizard.js";
+import { estimateDays, refreshSeconds, SCHEDULES, applySchedule, applyTemplate, templateFits, pickSchedule, wakesFor } from "./wizard.js";
 
 const big = { inks: "bwr", inches: 12.48 };
 const small = { inks: "bwr", inches: 7.5 };
@@ -21,6 +21,14 @@ test("schedules become update_times or an interval", () => {
   assert.equal(q.update_times, undefined);
   assert.equal(q.update_interval, 15);
   for (const sc of SCHEDULES) assert.ok(sc.label && (sc.keep || sc.wakesPerDay > 0));
+});
+
+test("update_times as text count like a list, as on the panel", () => {
+  for (const update_times of [["06:00", "18:00"], "06:00, 18:00"]) {
+    assert.equal(wakesFor({ update_times, update_interval: 60 }), 2);
+    assert.equal(pickSchedule({ update_times }, false), "twice");
+  }
+  for (const update_times of [undefined, null, "", []]) assert.equal(wakesFor({ update_times, update_interval: 60 }), 24);
 });
 
 test("applyTemplate builds modules with defaults, language and positions", () => {

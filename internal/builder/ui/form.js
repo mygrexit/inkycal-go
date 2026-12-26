@@ -35,6 +35,9 @@ export function coerce(field, raw) {
   return s === "" ? undefined : s;
 }
 
+// listOf reads a list like config.StringList: an array, or a text with commas.
+export const listOf = value => (Array.isArray(value) ? value : String(value ?? "").split(",")).map(s => String(s).trim()).filter(Boolean);
+
 // flag reads a switch like config.FlexBool: upstream files have "True" and "False" as text.
 export const flag = value => String(value).trim().toLowerCase() === "true";
 
@@ -43,10 +46,7 @@ export const flag = value => String(value).trim().toLowerCase() === "true";
 export function display(field, value) {
   if (field.kind === "bool") return flag(value === undefined ? field.default : value);
   if (value === undefined || value === null) return "";
-  if (isList(field.kind)) {
-    const items = Array.isArray(value) ? value : String(value).split(",");
-    return items.map(s => String(s).trim()).filter(Boolean).join("\n");
-  }
+  if (isList(field.kind)) return listOf(value).join("\n");
   return value;
 }
 
