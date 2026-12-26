@@ -56,10 +56,23 @@ func TestInstallerChannels(t *testing.T) {
 	}
 }
 
-// install runs install.sh on a fake Pi with a PiSugar: the script's paths are moved below
-// a temporary root and every command that would touch the system is a stub (name → shell
-// code). It returns the boot partition and what the script printed.
+// install runs install.sh with a local binary; it returns the boot partition and what the
+// script printed.
 func install(t *testing.T, settings, configTxt string, stubs map[string]string, args ...string) (boot, out string) {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "inkycal")
+	testkit.WriteFile(t, binary, "#!/bin/sh\n")
+	boot, out, err := runInstaller(t, settings, configTxt, stubs, append([]string{"--binary", binary}, args...)...)
+	if err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	return boot, out
+}
+
+// runInstaller runs install.sh on a fake Pi with a PiSugar: the script's paths are moved below
+// a temporary root and every command that would touch the system is a stub (name → shell
+// code). It returns the boot partition, what the script printed and how it ended.
+func runInstaller(t *testing.T, settings, configTxt string, stubs map[string]string, args ...string) (boot, out string, err error) {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("install.sh needs python3")
@@ -74,8 +87,6 @@ func install(t *testing.T, settings, configTxt string, stubs map[string]string, 
 	}
 	testkit.WriteFile(t, filepath.Join(boot, "settings.json"), settings)
 	testkit.WriteFile(t, filepath.Join(boot, "config.txt"), configTxt)
-	binary := filepath.Join(root, "inkycal")
-	testkit.WriteFile(t, binary, "#!/bin/sh\n")
 
 	all := map[string]string{
 		"id":        "echo 0",
@@ -98,14 +109,51 @@ func install(t *testing.T, settings, configTxt string, stubs map[string]string, 
 	}
 	moved := strings.NewReplacer("BOOT=/boot", "BOOT="+root+"/boot", " /boot/", " "+root+"/boot/",
 		"/etc/systemd", root+"/etc/systemd", "/usr/local/bin", root+"/usr/local/bin", "/tmp/", root+"/").Replace(string(script))
-	cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-s", "--", "--binary", binary}, args...)...)
+	cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-s", "--"}, args...)...)
 	cmd.Stdin = strings.NewReader(moved)
 	cmd.Env = append(os.Environ(), "PATH="+stubDir+":"+os.Getenv("PATH"))
 	b, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("install.sh: %v\n%s", err, b)
+	return boot, string(b), err
+}
+
+// Without a stable release GitHub answers 404 for its files. curl says no more than that, so
+// the installer names the way out; any other failed download is not blamed on it. Either way
+// it ends before it changes anything.
+func TestInstallerSaysThatThereIsNoStableRelease(t *testing.T) {
+	const settings = `{"model":"epd_7_in_5_v2_colour","modules":[]}`
+	const missing = `printf 404; echo "curl: (22) The requested URL returned error: 404" >&2; exit 22`
+	const offline = `printf 000; echo "curl: (6) Could not resolve host: github.com" >&2; exit 6`
+	const hint = "ERROR: there is no stable release to download"
+	for _, tc := range []struct {
+		name, curl string
+		args       []string
+		want       bool
+	}{
+		{"no stable release", missing, nil, true},
+		{"offline", offline, nil, false},
+		{"no development build", missing, []string{"--dev"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			boot, out, err := runInstaller(t, settings, "", map[string]string{"curl": tc.curl}, tc.args...)
+			if err == nil {
+				t.Errorf("went on without a binary:\n%s", out)
+			}
+			line := ""
+			for l := range strings.Lines(out) {
+				if strings.HasPrefix(l, hint) {
+					line = l
+				}
+			}
+			if got := strings.Contains(line, "--dev"); got != tc.want {
+				t.Errorf("says that --dev is the way out: %v, want %v\n%s", got, tc.want, out)
+			}
+			for name, want := range map[string]string{"settings.json": settings, "config.txt": ""} {
+				if got, err := os.ReadFile(filepath.Join(boot, name)); err != nil || string(got) != want {
+					t.Errorf("%s became %q (%v)", name, got, err)
+				}
+			}
+		})
 	}
-	return boot, string(b)
 }
 
 // Battery mode is the owner's choice: the installer, also run for an update, sets it only

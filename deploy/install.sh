@@ -78,7 +78,10 @@ else
 	else
 		base="https://github.com/$REPO/releases/latest/download"
 	fi
-	curl -fsSL -o "$tmp/inkycal" "$base/inkycal-linux-$ARCH"
+	if ! code=$(curl -fsSL -w '%{http_code}' -o "$tmp/inkycal" "$base/inkycal-linux-$ARCH"); then
+		[ "$channel $code" != "stable 404" ] || die "there is no stable release to download. To install the development build, run this again ending in: sudo sh -s -- --dev"
+		exit 1 # curl has said why
+	fi
 	curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
 	(cd "$tmp" && grep " inkycal-linux-$ARCH\$" SHA256SUMS | sed "s/inkycal-linux-$ARCH\$/inkycal/" | sha256sum -c -) \
 		|| die "checksum mismatch"
