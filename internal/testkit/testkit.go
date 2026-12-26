@@ -14,13 +14,17 @@ import (
 	_ "time/tzdata" // Berlin must exist on any machine
 )
 
+// Update reports whether recorded results are to be written instead of compared
+// (INKYCAL_UPDATE_GOLDEN=1): only for a change that is meant to alter the output, and the
+// diff belongs in the review.
+func Update() bool { return os.Getenv("INKYCAL_UPDATE_GOLDEN") == "1" }
+
 // Golden compares got with the file testdata/name and reports the first line that
-// differs. With INKYCAL_UPDATE_GOLDEN=1 it writes the file instead: only for a change
-// that is meant to alter the output, and the diff belongs in the review.
+// differs. With Update it writes the file instead.
 func Golden(t testing.TB, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", filepath.FromSlash(name))
-	if os.Getenv("INKYCAL_UPDATE_GOLDEN") == "1" {
+	if Update() {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
