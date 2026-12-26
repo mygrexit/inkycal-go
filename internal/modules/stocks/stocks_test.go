@@ -171,6 +171,25 @@ func TestColumnsDegrade(t *testing.T) {
 	}
 }
 
+// At the smallest tile width a long symbol with a high price leaves no room for the
+// change; the two must not be set over each other.
+func TestPriceStaysClearOfItsSymbol(t *testing.T) {
+	st := render.Style{Font: render.FontDefault, Size: 12}
+	c := render.NewCanvas(Meta.MinW, 40, render.FontDefault, 12)
+	for _, tc := range []struct {
+		symbol, price string
+		change        bool // still shown
+	}{{"BTC-EUR", "€98,123.45", false}, {"AAPL", "$340.97", true}} {
+		l := columns(c, []row{{Symbol: tc.symbol, Price: tc.price, Change: "+1.29%"}}, c.W, 12, st, st, st)
+		if symR, priceL := c.Advance(tc.symbol, st), l.priceR-c.Advance(tc.price, st); priceL <= symR {
+			t.Errorf("%s ends at %d, its price starts at %d", tc.symbol, symR, priceL)
+		}
+		if shown := l.changeR > 0; shown != tc.change {
+			t.Errorf("%s: change shown: %v", tc.symbol, shown)
+		}
+	}
+}
+
 func TestDrawRowsOverflowAndRed(t *testing.T) {
 	rows := sampleRows("en")
 	c := render.NewCanvas(904, 140, render.FontDefault, 22)
