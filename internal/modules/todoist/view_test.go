@@ -109,3 +109,15 @@ func TestDueTimeInUTCCountsInTheLocalZone(t *testing.T) {
 		}
 	}
 }
+
+// On a tile with room for one task, the task says more than "+ 2 more".
+func TestSmallTileShowsATask(t *testing.T) {
+	picture := func(name string) string {
+		c := render.NewCanvas(200, 48, render.FontDefault, 16)
+		drawRows(c, []row{{Name: name}, {Name: "Oma anrufen"}}, 16, "en")
+		return string(c.Black.Pix)
+	}
+	if picture("Milch") == picture("Brot") {
+		t.Error("the first task is not shown")
+	}
+}

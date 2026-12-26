@@ -137,7 +137,8 @@ func drawRows(c *render.Canvas, rows []row, body int, lang string) {
 	capacity := cols * perCol
 	shown := rows
 	if len(rows) > capacity {
-		shown = rows[:capacity-1]
+		// Keep a line for "+ n more", unless that would leave no task at all.
+		shown = rows[:max(1, capacity-1)]
 	}
 	for i, r := range shown {
 		x := (i / perCol) * (colW + colGap)
@@ -162,7 +163,7 @@ func drawRows(c *render.Canvas, rows []row, body int, lang string) {
 		}
 		c.Text(xt, baseline, c.Fit(r.Name, name, x+colW-dueW-xt), name, render.InkBlack)
 	}
-	if rest := len(rows) - len(shown); rest > 0 {
+	if rest := len(rows) - len(shown); rest > 0 && len(shown) < capacity {
 		i := len(shown)
 		x := (i / perCol) * (colW + colGap)
 		baseline := (i%perCol)*rowH + (rowH+capH)/2
