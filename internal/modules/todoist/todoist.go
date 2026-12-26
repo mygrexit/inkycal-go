@@ -42,15 +42,8 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 		staleP, staleT bool
 		errP, errT     error
 	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		projects, staleP, errP = fetchAll[project](ctx, env.Fetch, "projects", m.token)
-	}()
-	go func() {
-		defer wg.Done()
-		tasks, staleT, errT = fetchAll[task](ctx, env.Fetch, "tasks", m.token)
-	}()
+	wg.Go(func() { projects, staleP, errP = fetchAll[project](ctx, env.Fetch, "projects", m.token) })
+	wg.Go(func() { tasks, staleT, errT = fetchAll[task](ctx, env.Fetch, "tasks", m.token) })
 	wg.Wait()
 	if errP != nil && len(m.filter) == 0 {
 		slog.Warn("todoist: showing the tasks without the projects", "err", errP)

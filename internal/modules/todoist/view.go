@@ -1,10 +1,10 @@
 package todoist
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -26,25 +26,19 @@ type row struct {
 // user's own clock ("2026-10-10T15:00:00") or one in UTC ("2026-10-10T13:00:00Z").
 func parseDue(s string, loc *time.Location) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return midnight(t.In(loc)), nil
+		return timefmt.Day(t.In(loc), 0), nil
 	}
 	if len(s) < len(time.DateOnly) {
 		return time.Time{}, fmt.Errorf("due date %q too short", s)
 	}
 	t, err := time.ParseInLocation(time.DateTime, s[:len(time.DateOnly)]+" 12:00:00", loc) // noon, as midnight can be missing
-	return midnight(t), err
+	return timefmt.Day(t, 0), err
 }
-
-func midnight(t time.Time) time.Time { return timefmt.Day(t, 0) }
 
 // dueLabel words a due date the way one would say it: overdue, today, tomorrow,
 // the weekday within the coming week, else the date.
 func dueLabel(due, now time.Time, lang string) string {
-	days := int(midnight(due).Sub(midnight(now)).Hours()/24 + 0.5)
-	if midnight(due).Before(midnight(now)) {
-		days = -1
-	}
-	switch {
+	switch days := modules.DayNumber(due) - modules.DayNumber(now); {
 	case days < 0:
 		return i18n.T(lang, "due.overdue")
 	case days == 0:
@@ -70,11 +64,10 @@ func buildRows(projects []project, tasks []task, filter []string, showPriority b
 	if len(filter) > 0 && len(keep) == 0 {
 		return nil, modules.Bad("no project matches project_filter %q", strings.Join(filter, ","))
 	}
-	today := midnight(now)
+	today := timefmt.Day(now, 0)
 	type item struct {
 		row
-		due      time.Time
-		hasDue   bool
+		due      time.Time // zero without due date
 		priority int
 	}
 	var items []item
@@ -89,21 +82,17 @@ func buildRows(projects []project, tasks []task, filter []string, showPriority b
 				slog.Warn("todoist: skipping task with unparsable due date", "task", t.Content, "due", t.Due.Date)
 				continue
 			}
-			it.due, it.hasDue = d, true
+			it.due = d
 			it.Due = dueLabel(d, now, lang)
 			it.Urgent = !d.After(today)
 		}
 		items = append(items, it)
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if a.hasDue != b.hasDue {
-			return a.hasDue
+	slices.SortStableFunc(items, func(a, b item) int {
+		if a.due.IsZero() != b.due.IsZero() {
+			return b.due.Compare(a.due) // the zero time is the earliest, but undated tasks go last
 		}
-		if !a.due.Equal(b.due) {
-			return a.due.Before(b.due)
-		}
-		return a.priority > b.priority
+		return cmp.Or(a.due.Compare(b.due), cmp.Compare(b.priority, a.priority))
 	})
 	rows := make([]row, len(items))
 	for i, it := range items {
