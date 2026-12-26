@@ -41,11 +41,11 @@ type fakePiSugar struct {
 	rtcToPi, piToRTC int
 }
 
-func (p *fakePiSugar) Battery() (float64, error)   { return 81, nil }
-func (p *fakePiSugar) PowerPlugged() (bool, error) { return p.plugged, nil }
-func (p *fakePiSugar) RTCToPi() error              { p.rtcToPi++; return nil }
-func (p *fakePiSugar) PiToRTC() error              { p.piToRTC++; return nil }
-func (p *fakePiSugar) SetAlarm(t time.Time, r int) error {
+func (p *fakePiSugar) Battery(context.Context) (float64, error)   { return 81, nil }
+func (p *fakePiSugar) PowerPlugged(context.Context) (bool, error) { return p.plugged, nil }
+func (p *fakePiSugar) RTCToPi(context.Context) error              { p.rtcToPi++; return nil }
+func (p *fakePiSugar) PiToRTC(context.Context) error              { p.piToRTC++; return nil }
+func (p *fakePiSugar) SetAlarm(_ context.Context, t time.Time, _ int) error {
 	p.alarms = append(p.alarms, t)
 	if p.failAfter > 0 && len(p.alarms) > p.failAfter {
 		return errors.New("i2c timeout")

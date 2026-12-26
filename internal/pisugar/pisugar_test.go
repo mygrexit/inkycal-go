@@ -2,6 +2,8 @@ package pisugar
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -64,10 +66,10 @@ func TestBatteryAndPlugged(t *testing.T) {
 		"get battery":               "single\nbattery: 87.5\n", // unrelated event line first
 	})
 	c := client(s)
-	if v, err := c.Battery(); err != nil || v != 87.5 {
+	if v, err := c.Battery(t.Context()); err != nil || v != 87.5 {
 		t.Fatalf("battery %v %v", v, err)
 	}
-	if v, err := c.PowerPlugged(); err != nil || !v {
+	if v, err := c.PowerPlugged(t.Context()); err != nil || !v {
 		t.Fatalf("plugged %v %v", v, err)
 	}
 }
@@ -75,7 +77,7 @@ func TestBatteryAndPlugged(t *testing.T) {
 func TestSetAlarmFormat(t *testing.T) {
 	s := startFake(t, map[string]string{"rtc_alarm_set": "rtc_alarm_set: done\n"})
 	loc := time.FixedZone("CEST", 2*3600)
-	if err := client(s).SetAlarm(time.Date(2026, 10, 10, 14, 30, 0, 123, loc), 127); err != nil {
+	if err := client(s).SetAlarm(t.Context(), time.Date(2026, 10, 10, 14, 30, 0, 123, loc), 127); err != nil {
 		t.Fatal(err)
 	}
 	if s.got[0] != "rtc_alarm_set 2026-10-10T14:30:00+02:00 127" {
@@ -85,8 +87,30 @@ func TestSetAlarmFormat(t *testing.T) {
 
 func TestActionFailure(t *testing.T) {
 	s := startFake(t, map[string]string{"rtc_pi2rtc": "rtc_pi2rtc: failed\n"})
-	if err := client(s).PiToRTC(); err == nil {
+	if err := client(s).PiToRTC(t.Context()); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+// Neither a server that does not come up nor one that never answers holds up a stop of the
+// service, and both end after the client's timeout.
+func TestGivesUp(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // accepts, says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	for name, addr := range map[string]string{"silent server": ln.Addr().String(), "no server": "127.0.0.1:1"} {
+		c := &Client{Addr: addr, Timeout: 50 * time.Millisecond}
+		if _, err := c.Battery(t.Context()); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		c.Timeout = time.Hour
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(20*time.Millisecond, cancel)
+		if _, err := c.Battery(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: stopped with %v", name, err)
+		}
 	}
 }
 
@@ -96,7 +120,7 @@ func TestServerDown(t *testing.T) {
 	ln.Close()
 	c := New(addr)
 	c.Timeout = 300 * time.Millisecond
-	if _, err := c.Battery(); err == nil {
+	if _, err := c.Battery(t.Context()); err == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -107,10 +131,10 @@ func TestServerDown(t *testing.T) {
 func TestClockSyncCommands(t *testing.T) {
 	s := startFake(t, map[string]string{"rtc_rtc2pi": "rtc_rtc2pi: done\n", "rtc_pi2rtc": "rtc_pi2rtc: done\n"})
 	c := client(s)
-	if err := c.RTCToPi(); err != nil {
+	if err := c.RTCToPi(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.PiToRTC(); err != nil {
+	if err := c.PiToRTC(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.got) != 2 || s.got[0] != "rtc_rtc2pi" || s.got[1] != "rtc_pi2rtc" {

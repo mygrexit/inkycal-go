@@ -14,11 +14,11 @@ import (
 )
 
 type PiSugar interface {
-	Battery() (float64, error)
-	PowerPlugged() (bool, error)
-	RTCToPi() error
-	PiToRTC() error
-	SetAlarm(t time.Time, repeat int) error
+	Battery(ctx context.Context) (float64, error)
+	PowerPlugged(ctx context.Context) (bool, error)
+	RTCToPi(ctx context.Context) error
+	PiToRTC(ctx context.Context) error
+	SetAlarm(ctx context.Context, t time.Time, repeat int) error
 }
 
 type System interface {

@@ -42,7 +42,7 @@ type power struct {
 // Every second awake costs battery, so what can overlap does: the panel initialises while
 // the network comes up and the modules fetch, and the RTC is set while the panel refreshes.
 func RunCycle(ctx context.Context, o *Options) (Result, error) {
-	c := begin(o)
+	c := begin(ctx, o)
 	panel := wake(o.Display)
 	if o.Network != nil {
 		waitForNetwork(ctx, o.Network)
@@ -66,11 +66,11 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 		panel.release()
 		refreshed <- nil
 	}(c.res.Refreshed)
-	c.setAlarm()
+	c.setAlarm(ctx)
 	c.switchRadioOff()
 	err = <-refreshed
 	c.res.Timings.Display = time.Since(c.start) - c.res.Timings.Modules - c.res.Timings.Render
-	c.renewAlarm()
+	c.renewAlarm(ctx)
 	c.save(frame, clean > 0, err)
 	c.decidePower()
 	c.report()
@@ -78,10 +78,10 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 }
 
 // begin sets the clock, plans the next update and loads the state.
-func begin(o *Options) *cycle {
+func begin(ctx context.Context, o *Options) *cycle {
 	c := &cycle{Options: o, start: time.Now(), res: Result{Timings: Timings{Boot: o.System.Uptime()}}}
 	if o.PiSugar != nil && !o.System.NTPSynced() {
-		if err := o.PiSugar.RTCToPi(); err != nil {
+		if err := o.PiSugar.RTCToPi(ctx); err != nil {
 			slog.Warn("rtc → system clock failed", "err", err)
 		}
 	}
@@ -150,32 +150,32 @@ func (c *cycle) cleanCycles() int {
 }
 
 // setAlarm programs the RTC for the next update.
-func (c *cycle) setAlarm() {
+func (c *cycle) setAlarm(ctx context.Context) {
 	if c.PiSugar == nil {
 		return
 	}
 	if c.System.NTPSynced() {
-		if err := c.PiSugar.PiToRTC(); err != nil {
+		if err := c.PiSugar.PiToRTC(ctx); err != nil {
 			slog.Warn("system clock → rtc failed", "err", err)
 		}
 	}
-	err := c.PiSugar.SetAlarm(c.res.Wake, alarmEveryDay)
+	err := c.PiSugar.SetAlarm(ctx, c.res.Wake, alarmEveryDay)
 	if err != nil {
 		slog.Error("setting wake-up alarm failed, staying on", "err", err)
 	}
 	c.power.alarmSet = err == nil
-	c.power.plugged, _ = c.PiSugar.PowerPlugged() // unsupported on old models → false
+	c.power.plugged, _ = c.PiSugar.PowerPlugged(ctx) // unsupported on old models → false
 }
 
 // renewAlarm moves an alarm that passed or nearly passed during the cycle: modules,
 // calibration or a cold panel can take longer than minSleep, and an alarm in the past
 // (alarmEveryDay) would only wake the device the next day.
-func (c *cycle) renewAlarm() {
+func (c *cycle) renewAlarm(ctx context.Context) {
 	if !c.power.alarmSet || c.res.Wake.Sub(c.Now()) >= minSleep {
 		return
 	}
 	c.res.Wake = nextWake(c.Settings, c.Now().In(c.Loc))
-	if err := c.PiSugar.SetAlarm(c.res.Wake, alarmEveryDay); err != nil {
+	if err := c.PiSugar.SetAlarm(ctx, c.res.Wake, alarmEveryDay); err != nil {
 		slog.Error("re-setting wake-up alarm failed, staying on", "err", err)
 		c.power.alarmSet = false
 	}

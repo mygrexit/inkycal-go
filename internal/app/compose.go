@@ -40,7 +40,7 @@ type ComposeOptions struct {
 	Fetch          *fetch.Client
 	Loc            *time.Location
 	Registry       map[string]modules.Factory
-	Battery        func() (float64, error) // for the info line; nil shows none
+	Battery        func(context.Context) (float64, error) // for the info line; nil shows none
 }
 
 // composeOptions returns o as Compose needs it.
@@ -79,7 +79,7 @@ func Compose(ctx context.Context, o ComposeOptions, now time.Time) (Composed, er
 	var battery float64
 	hasBattery := false
 	if o.Battery != nil {
-		if b, err := o.Battery(); err == nil {
+		if b, err := o.Battery(ctx); err == nil {
 			battery, hasBattery = b, true
 		} else {
 			slog.Warn("battery level unavailable", "err", err)

@@ -3,8 +3,12 @@
 package sysinfo
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os/exec"
+	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,7 +23,7 @@ func NTPSynced() bool {
 }
 
 // PowerOff asks systemd to power off (the PiSugar alarm must be set before).
-func PowerOff() error { return exec.Command("systemctl", "poweroff").Run() }
+func PowerOff() error { return run("systemctl", "poweroff") }
 
 // SetLink brings an interface up or down. Unlike rfkill this is not restored at
 // the next boot, so a radio switched off before power-off comes back by itself.
@@ -28,8 +32,17 @@ func SetLink(name string, up bool) error {
 	if up {
 		state = "up"
 	}
-	if out, err := exec.Command("ip", "link", "set", "dev", name, state).CombinedOutput(); err != nil {
-		return fmt.Errorf("ip link set %s %s: %w: %s", name, state, err, out)
+	return run("ip", "link", "set", "dev", name, state)
+}
+
+// run runs a system command. It takes no context: these commands switch the device off or
+// keep it reachable and have to finish even while the service is being stopped.
+func run(name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %w: %s", strings.Join(cmd.Args, " "), err, bytes.TrimSpace(out))
 	}
 	return nil
 }
