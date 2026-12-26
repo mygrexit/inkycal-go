@@ -2,7 +2,7 @@
 
 export const ORIENTATIONS = [
   { value: 0, label: "Normal" },
-  { value: 180, label: "Upside down (cable on the other side)" },
+  { value: 180, label: "Upside down" },
 ];
 
 // groupPanels filters by every word of the query and keeps the catalog's size order.

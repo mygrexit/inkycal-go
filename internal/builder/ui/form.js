@@ -67,13 +67,13 @@ export function missing(meta, values) {
   return keys;
 }
 
-// stripSecrets blanks API keys and tokens, e.g. before sharing a tile.
-export function stripSecrets(meta, values) {
-  const out = { ...values };
-  for (const f of meta.fields || []) {
-    if (f.kind === "secret" && f.key in out) out[f.key] = "";
-  }
-  return out;
+// question asks for the first thing a tile cannot do without: {key, text}, null when it has
+// everything.
+export function question(meta, values) {
+  const key = meta && missing(meta, values)[0];
+  if (!key) return null;
+  const { kind, label } = meta.fields.find(f => f.key === key);
+  return { key, text: { place: "Choose your town", secret: `Enter the ${label}`, multiline: "Write something" }[kind] || `Add: ${label}` };
 }
 
 // partition splits the visible fields into the essentials and "More options".

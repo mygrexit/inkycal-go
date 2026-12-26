@@ -36,7 +36,7 @@ var gallerySamples = map[string]gallerySample{
 	"Stocks":        {432, 272, tileLook{16, 12, 17}, map[string]any{"tickers": "AAPL, MSFT, TSLA, SAP.DE, ^GDAXI, ^GSPC, GC=F, BTC-EUR"}},
 	"TextToDisplay": {360, 240, tileLook{16, 12, 18}, map[string]any{"text": "# Shopping\n- Milk and eggs\n- Bread and butter\n- Apples\n- Coffee\n\n# Do not forget\nThe library books are due on Friday!"}},
 	"Todoist":       {360, 240, tileLook{16, 12, 17}, map[string]any{"api_key": "sample"}},
-	"Weather":       {480, 300, tileLook{8, 8, 14}, map[string]any{"location": "Hillside", "latitude": 50.5, "longitude": 9.5}},
+	"Weather":       {480, 176, tileLook{8, 8, 14}, map[string]any{"location": "Hillside", "latitude": 50.5, "longitude": 9.5}},
 	"Xkcd":          {360, 240, tileLook{16, 12, 14}, nil},
 }
 

@@ -12,9 +12,10 @@ import (
 
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
+	"inkycal/internal/render"
 )
 
-//go:embed ui/*.html ui/*.css ui/*.js ui/*.svg
+//go:embed ui/*.html ui/*.css ui/*.js ui/*.svg ui/tiles ui/templates
 var uiFiles embed.FS
 
 const (
@@ -54,10 +55,15 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	ui, _ := fs.Sub(uiFiles, "ui")
 	static := http.FileServerFS(ui)
+	panelFonts := http.FileServerFS(render.Fonts()) // the page is set in the panel's own type
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self'")
 		static.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("GET /fonts/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=86400")
+		panelFonts.ServeHTTP(w, r)
 	})
 	mux.Handle("GET /api/catalog", handler(s.catalog))
 	mux.Handle("GET /api/settings", handler(s.getSettings))

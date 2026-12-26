@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateDays, refreshSeconds, SCHEDULES, applySchedule, applyTemplate, templateFits, pickSchedule, wakesFor } from "./wizard.js";
+import { estimateDays, refreshSeconds, SCHEDULES, applySchedule, applyTemplate, templateFits, pickSchedule, wakesFor, toggleTime } from "./wizard.js";
 
 const big = { inks: "bwr", inches: 12.48 };
 const small = { inks: "bwr", inches: 7.5 };
@@ -73,4 +73,9 @@ test("the assistant keeps a schedule it has no preset for", async () => {
   const keep = SCHEDULES.find(s => s.id === "keep");
   const s = { update_times: ["07:30"], update_interval: 60 };
   assert.deepEqual(applySchedule(s, keep), s);
+});
+
+test("toggleTime adds an update time in order, or takes it out", () => {
+  assert.deepEqual(toggleTime(["18:00"], "06:00"), ["06:00", "18:00"]);
+  assert.deepEqual(toggleTime(["06:00", "06:30"], "06:00"), ["06:30"]);
 });

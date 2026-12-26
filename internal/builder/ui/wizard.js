@@ -46,6 +46,11 @@ export function wakesFor(settings) {
   return listOf(settings.update_times).length || Math.max(1, Math.round(1440 / (Number(settings.update_interval) || 60)));
 }
 
+// toggleTime adds a time to the update times or takes it out; the rest stays, sorted.
+export function toggleTime(times, time) {
+  return times.includes(time) ? times.filter(t => t !== time) : [...times, time].sort();
+}
+
 // pickSchedule preselects the preset matching the settings, "keep" when none does
 // (a new file starts with once a day).
 export function pickSchedule(settings, isNew) {

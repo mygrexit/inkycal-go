@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coerce, display, flag, typed, visible, missing, stripSecrets } from "./form.js";
+import { coerce, display, flag, typed, visible, missing, question } from "./form.js";
 
 test("coerce keeps JSON types: numeric select options stay numbers", () => {
   const sel = { kind: "select", options: [24, 12] };
@@ -77,11 +77,6 @@ test("a weather tile without coordinates misses its place, whether that is requi
   }
 });
 
-test("stripSecrets blanks secret fields only", () => {
-  const meta = { fields: [{ key: "api_key", kind: "secret" }, { key: "location", kind: "text" }] };
-  assert.deepEqual(stripSecrets(meta, { api_key: "k", location: "B", size: [1, 2] }), { api_key: "", location: "B", size: [1, 2] });
-});
-
 test("partition puts advanced fields behind More options", async () => {
   const { partition } = await import("./form.js");
   const meta = { fields: [{ key: "a" }, { key: "b", advanced: true }, { key: "c", show_if: { key: "a", values: ["x"] } }] };
@@ -121,4 +116,18 @@ test("choosing Other… keeps the current value until something is typed", async
   const f = { key: "date_format", kind: "select", options: ["D MMM"], custom: true };
   assert.deepEqual(selectRead(f, "__custom"), { skip: true });
   assert.deepEqual(selectRead(f, "D MMM"), { value: "D MMM" });
+});
+
+test("question asks for the first thing a tile cannot do without", () => {
+  const meta = { fields: [
+    { key: "location", kind: "place", label: "Place" },
+    { key: "latitude", kind: "number", label: "Latitude", required: true },
+    { key: "api_key", kind: "secret", label: "API key", required: true, show_if: { key: "provider", values: ["owm"] } },
+    { key: "urls", kind: "url_list", label: "Feed addresses", required: true },
+  ] };
+  assert.deepEqual(question(meta, {}), { key: "location", text: "Choose your town" });
+  assert.deepEqual(question(meta, { latitude: 1, provider: "owm" }), { key: "api_key", text: "Enter the API key" });
+  assert.deepEqual(question(meta, { latitude: 1 }), { key: "urls", text: "Add: Feed addresses" });
+  assert.equal(question(meta, { latitude: 1, urls: "http://a.test" }), null);
+  assert.equal(question(undefined, {}), null, "a module the builder does not know");
 });

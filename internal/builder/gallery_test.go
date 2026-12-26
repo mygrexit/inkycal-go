@@ -46,8 +46,8 @@ func TestGalleryTiles(t *testing.T) {
 			if !ok {
 				t.Fatalf("no sample data: add %q to gallerySamples", m.Name)
 			}
-			if s.w*10 < s.h*14 || s.w*10 > s.h*16 {
-				t.Errorf("%d×%d: the gallery wants tiles 1.4 to 1.6 times as wide as high", s.w, s.h)
+			if s.w <= 440 && (s.w*10 < s.h*14 || s.w*10 > s.h*16) {
+				t.Errorf("%d×%d: a card of the gallery is 1.5 times as wide as high (a picture wider than 440 has a row of its own)", s.w, s.h)
 			}
 			whole := []templateModule{{Name: m.Name, Cell: layout.Cell{0, 0, 1, 1}}}
 			comparePicture(t, "tiles", m.Name, g.page(t, s.w, s.h, layout.Grid{Columns: 1, Rows: 1}, whole, s.look))

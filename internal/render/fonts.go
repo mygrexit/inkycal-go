@@ -4,6 +4,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"sync"
@@ -27,6 +28,9 @@ const (
 
 //go:embed fonts/*.ttf
 var fontFS embed.FS
+
+// Fonts returns the embedded fonts as fonts/<file>.ttf.
+func Fonts() fs.FS { return fontFS }
 
 // fontFiles are the files in fonts/ behind the roles, without a theme.
 var fontFiles = map[FontID]string{
