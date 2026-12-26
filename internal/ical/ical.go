@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"slices"
 	"sort"
@@ -82,17 +83,20 @@ type prop struct {
 // unfold joins RFC 5545 folded lines (continuations start with a space or tab).
 func unfold(r io.Reader) ([]string, error) {
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), 4<<20)
-	var lines []string
+	sc.Buffer(nil, math.MaxInt) // a line can be a whole attachment; the callers have it in memory anyway
+	var text strings.Builder    // joined here, as adding to a string copies it each time
 	for sc.Scan() {
-		l := strings.TrimRight(sc.Text(), "\r")
-		if (strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t")) && len(lines) > 0 {
-			lines[len(lines)-1] += l[1:]
-			continue
+		l := bytes.TrimRight(sc.Bytes(), "\r")
+		if text.Len() > 0 {
+			if len(l) > 0 && (l[0] == ' ' || l[0] == '\t') {
+				text.Write(l[1:])
+				continue
+			}
+			text.WriteByte('\n')
 		}
-		lines = append(lines, l)
+		text.Write(l)
 	}
-	return lines, sc.Err()
+	return strings.Split(text.String(), "\n"), sc.Err()
 }
 
 // parseLine splits a content line; colons and semicolons inside quoted parameter values are kept.
