@@ -22,12 +22,16 @@ type row struct {
 	High   bool   // highest priority: red checkbox
 }
 
-// parseDue reads the date part of a Todoist due value ("2026-10-10", "2026-10-10T15:00:00Z", ...).
+// parseDue is the day of a Todoist due value in loc: a date ("2026-10-10"), a time on the
+// user's own clock ("2026-10-10T15:00:00") or one in UTC ("2026-10-10T13:00:00Z").
 func parseDue(s string, loc *time.Location) (time.Time, error) {
-	if len(s) < 10 {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return midnight(t.In(loc)), nil
+	}
+	if len(s) < len(time.DateOnly) {
 		return time.Time{}, fmt.Errorf("due date %q too short", s)
 	}
-	return time.ParseInLocation("2006-01-02", s[:10], loc)
+	return time.ParseInLocation(time.DateOnly, s[:len(time.DateOnly)], loc)
 }
 
 func midnight(t time.Time) time.Time {

@@ -91,3 +91,21 @@ func TestDrawRowsOneColumnWhenNarrowOrShort(t *testing.T) {
 		t.Error("due label not at the right edge: still two columns")
 	}
 }
+
+// Todoist gives a due time with a fixed zone in UTC: half past midnight on the 11th in
+// Berlin is the evening of the 10th there.
+func TestDueTimeInUTCCountsInTheLocalZone(t *testing.T) {
+	loc := testkit.Berlin(t)
+	for s, want := range map[string]string{
+		"2026-10-10T22:30:00Z":        "2026-10-11",
+		"2026-10-10T22:30:00.000000Z": "2026-10-11",
+		"2026-10-10T21:30:00Z":        "2026-10-10",
+		"2026-10-10T23:30:00":         "2026-10-10", // floating: the user's own clock
+		"2026-10-10":                  "2026-10-10",
+	} {
+		d, err := parseDue(s, loc)
+		if err != nil || d.Format(time.DateOnly) != want || d.Location() != loc {
+			t.Errorf("%s is due on %v (%v), want %s", s, d, err, want)
+		}
+	}
+}
