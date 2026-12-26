@@ -115,6 +115,17 @@ func TestDrawCountsRest(t *testing.T) {
 	}
 }
 
+// Centred or tabbed text can start with any number of spaces; it must stay on the tile.
+func TestDeepIndentStaysOnTheTile(t *testing.T) {
+	c := render.NewCanvas(200, 100, render.FontRegular, 14)
+	for _, text := range []string{strings.Repeat(" ", 40) + "Restmüll", strings.Repeat("\t", 9) + "- Restmüll"} {
+		lines, _, _ := layout(c, parse(text), newMetrics(c, 14), c.H)
+		if len(lines) != 1 || lines[0].Text != "Restmüll" || lines[0].X+c.Advance("Restmüll", lines[0].Style) > c.W {
+			t.Errorf("%q is set as %+v", text, lines)
+		}
+	}
+}
+
 // On a tile with room for one line, the line says more than "+ 3 more lines".
 func TestSmallTileShowsALine(t *testing.T) {
 	picture := func(text string) string {

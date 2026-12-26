@@ -254,6 +254,7 @@ func newMetrics(c *render.Canvas, size int) metrics {
 // the first paragraph not started; cut reports a paragraph broken off mid-way.
 func layout(c *render.Canvas, ps []para, m metrics, limit int) (lines []line, next int, cut bool) {
 	y := m.capH
+	deepest := max(1, c.W/3/m.level) // deeper text would start beside the tile
 	for i, p := range ps {
 		if p.Blank {
 			y += m.gap
@@ -266,10 +267,11 @@ func layout(c *render.Canvas, ps []para, m metrics, limit int) (lines []line, ne
 				y += m.gap
 			}
 		}
-		x := p.Level * m.level
+		level := min(p.Level, deepest)
+		x := level * m.level
 		markerX := x
 		if p.Marker != "" {
-			markerX = (p.Level - 1) * m.level
+			markerX = (level - 1) * m.level
 			x = markerX + max(m.level, c.Advance(p.Marker, st)+c.Advance(" ", st)*2)
 		}
 		for j, t := range c.WrapStyle(p.Text, st, c.W-x, c.W-x) {
