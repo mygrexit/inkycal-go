@@ -1,7 +1,6 @@
 package fetch
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 func newTestClient(t *testing.T) *Client {
@@ -22,16 +23,14 @@ func newTestClient(t *testing.T) *Client {
 }
 
 func TestGetSuccessAndCacheFallback(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("hello"))
-	}))
+	srv := httptest.NewServer(testkit.Answer("hello"))
 	c := newTestClient(t)
-	res, err := c.Get(context.Background(), srv.URL+"/x", nil)
+	res, err := c.Get(t.Context(), srv.URL+"/x", nil)
 	if err != nil || string(res.Body) != "hello" || res.Stale {
 		t.Fatalf("first get: %q %v %v", res.Body, res.Stale, err)
 	}
 	srv.Close() // network gone
-	res, err = c.Get(context.Background(), srv.URL+"/x", nil)
+	res, err = c.Get(t.Context(), srv.URL+"/x", nil)
 	if err != nil || string(res.Body) != "hello" || !res.Stale {
 		t.Fatalf("fallback: %q stale=%v err=%v", res.Body, res.Stale, err)
 	}
@@ -41,7 +40,7 @@ func TestGetNoCacheReturnsError(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 	c := newTestClient(t)
-	if _, err := c.Get(context.Background(), srv.URL, nil); err == nil {
+	if _, err := c.Get(t.Context(), srv.URL, nil); err == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -52,18 +51,17 @@ func TestGet4xxIsNotRetriedAndIgnoresCache(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(status)
-		w.Write([]byte("body"))
+		testkit.Reply(w, "body")
 	}))
 	defer srv.Close()
 	c := newTestClient(t)
-	if _, err := c.Get(context.Background(), srv.URL, nil); err != nil {
+	if _, err := c.Get(t.Context(), srv.URL, nil); err != nil {
 		t.Fatal(err)
 	}
 	status = http.StatusUnauthorized
 	calls.Store(0)
-	_, err := c.Get(context.Background(), srv.URL, nil)
-	var se *StatusError
-	if !errors.As(err, &se) || se.Code != 401 {
+	_, err := c.Get(t.Context(), srv.URL, nil)
+	if se, ok := errors.AsType[*StatusError](err); !ok || se.Code != 401 {
 		t.Fatalf("expected 401 StatusError, got %v", err)
 	}
 	if calls.Load() != 1 {
@@ -78,11 +76,11 @@ func TestGetRetries5xx(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.Write([]byte("ok"))
+		testkit.Reply(w, "ok")
 	}))
 	defer srv.Close()
 	c := newTestClient(t)
-	res, err := c.Get(context.Background(), srv.URL, nil)
+	res, err := c.Get(t.Context(), srv.URL, nil)
 	if err != nil || string(res.Body) != "ok" || calls.Load() != 3 {
 		t.Fatalf("got %q err=%v calls=%d", res.Body, err, calls.Load())
 	}
@@ -90,29 +88,29 @@ func TestGetRetries5xx(t *testing.T) {
 
 func TestHeadersSentAndCacheKeyedByAuth(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(r.Header.Get("Authorization")))
+		testkit.Reply(w, r.Header.Get("Authorization"))
 	}))
 	c := newTestClient(t)
 	a := http.Header{"Authorization": {"Bearer A"}}
 	b := http.Header{"Authorization": {"Bearer B"}}
-	c.Get(context.Background(), srv.URL, a)
-	c.Get(context.Background(), srv.URL, b)
+	for _, header := range []http.Header{a, b} {
+		if _, err := c.Get(t.Context(), srv.URL, header); err != nil {
+			t.Fatal(err)
+		}
+	}
 	srv.Close()
-	res, _ := c.Get(context.Background(), srv.URL, a)
-	if string(res.Body) != "Bearer A" {
-		t.Errorf("cache mixed up tokens: %q", res.Body)
+	if res, err := c.Get(t.Context(), srv.URL, a); err != nil || string(res.Body) != "Bearer A" {
+		t.Errorf("cache mixed up tokens: %q %v", res.Body, err)
 	}
 }
 
 func TestGetJSON(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"temp": 21.5}`))
-	}))
+	srv := httptest.NewServer(testkit.Answer(`{"temp": 21.5}`))
 	defer srv.Close()
 	var v struct {
 		Temp float64 `json:"temp"`
 	}
-	stale, err := newTestClient(t).GetJSON(context.Background(), srv.URL, nil, &v)
+	stale, err := newTestClient(t).GetJSON(t.Context(), srv.URL, nil, &v)
 	if err != nil || stale || v.Temp != 21.5 {
 		t.Fatalf("%v %v %v", v, stale, err)
 	}
@@ -122,7 +120,7 @@ func TestGetJSON(t *testing.T) {
 // the good copy: it is what the panel shows at the next outage.
 func TestUnreadableAnswerKeepsTheCachedOne(t *testing.T) {
 	answer := `{"temp": 21.5}`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, answer) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { testkit.Reply(w, answer) }))
 	defer srv.Close()
 	c := newTestClient(t)
 	get := func() (temp float64, stale bool, err error) {
@@ -155,7 +153,7 @@ func TestNetworkErrorDoesNotLeakKey(t *testing.T) {
 	srv.Close()
 	c := New("")
 	c.Attempts = 1
-	_, err := c.Get(context.Background(), srv.URL+"/w?appid=SECRET", nil)
+	_, err := c.Get(t.Context(), srv.URL+"/w?appid=SECRET", nil)
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("error leaks key or is nil: %v", err)
 	}
@@ -168,8 +166,11 @@ func TestUserAgentDefaultAndOverride(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New("")
-	c.Get(context.Background(), srv.URL, nil)
-	c.Get(context.Background(), srv.URL, http.Header{"User-Agent": {"custom"}})
+	for _, header := range []http.Header{nil, {"User-Agent": {"custom"}}} {
+		if _, err := c.Get(t.Context(), srv.URL, header); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if len(got) != 2 || got[0] != "inkycal-go" || got[1] != "custom" {
 		t.Errorf("user agents %q", got)
 	}
@@ -236,7 +237,7 @@ func TestRedactHidesPathTokens(t *testing.T) {
 func TestBadURLDoesNotLeakKey(t *testing.T) {
 	c := New("")
 	c.Attempts = 1
-	_, err := c.Get(context.Background(), "https://api.x/w?appid=SECRET\n", nil)
+	_, err := c.Get(t.Context(), "https://api.x/w?appid=SECRET\n", nil)
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("error leaks key or is nil: %v", err)
 	}
@@ -252,7 +253,7 @@ func TestTooLargeAnswerIsAnError(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := newTestClient(t)
-	res, err := c.Get(context.Background(), srv.URL, nil)
+	res, err := c.Get(t.Context(), srv.URL, nil)
 	if err == nil {
 		t.Fatalf("got %d bytes and no error", len(res.Body))
 	}
@@ -270,7 +271,7 @@ func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 func TestErrorPageDoesNotShowTheSecrets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprintf(w, "<h1>Not Found</h1>%s with %s was not found", r.URL, r.Header.Get("Authorization"))
+		testkit.Reply(w, fmt.Sprintf("<h1>Not Found</h1>%s with %s was not found", r.URL, r.Header.Get("Authorization")))
 	}))
 	defer srv.Close()
 	header := http.Header{"Authorization": {"Bearer secret-4"}}
