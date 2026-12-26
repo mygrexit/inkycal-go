@@ -140,3 +140,12 @@ test("update times: hours are tapped, the last one stays", async t => {
   await save();
   assert.deepEqual(saved().update_times, ["06:00"]);
 });
+
+test("the button that says what a tile needs is inside flat tiles too", async t => {
+  const todo = (position, name, cell) => ({ position, name, config: { cell, padding_x: 16, padding_y: 12, fontsize: 14, language: "en", provider: "open-meteo" } });
+  const { page } = await open(t, base([todo(1, "Fullweather", [0, 0, 12, 3]), todo(2, "Todoist", [0, 3, 10, 2]), todo(3, "Stocks", [0, 5, 12, 1])]));
+  for (const tile of await page.locator(".tile").all()) {
+    const outer = await tile.boundingBox(), inner = await tile.locator(".todo button").boundingBox();
+    assert.ok(inner.y >= outer.y - 6 && inner.y + inner.height <= outer.y + outer.height + 6, `${JSON.stringify(inner)} in ${JSON.stringify(outer)}`);
+  }
+});
