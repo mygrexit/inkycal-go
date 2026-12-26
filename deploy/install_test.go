@@ -23,13 +23,11 @@ func TestInstallerUnitMatchesServiceFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const start = "cat > /etc/systemd/system/inkycal-go.service <<'EOF'\n"
-	i := strings.Index(string(script), start)
-	if i < 0 {
+	_, rest, begins := strings.Cut(string(script), "cat > /etc/systemd/system/inkycal-go.service <<'EOF'\n")
+	embedded, _, ends := strings.Cut(rest, "EOF\n")
+	if !begins || !ends {
 		t.Fatal("unit heredoc not found in install.sh")
 	}
-	rest := string(script)[i+len(start):]
-	embedded := rest[:strings.Index(rest, "EOF\n")]
 	if embedded != string(unit) {
 		t.Errorf("install.sh unit differs from inkycal-go.service:\n%s\n---\n%s", embedded, unit)
 	}
@@ -53,7 +51,7 @@ func TestInstallerChannels(t *testing.T) {
 			t.Errorf("install.sh lacks %s", want)
 		}
 	}
-	if out, err := exec.Command("sh", "-n", "install.sh").CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), "sh", "-n", "install.sh").CombinedOutput(); err != nil {
 		t.Errorf("syntax: %v %s", err, out)
 	}
 }
@@ -100,7 +98,7 @@ func install(t *testing.T, settings, configTxt string, stubs map[string]string, 
 	}
 	moved := strings.NewReplacer("BOOT=/boot", "BOOT="+root+"/boot", " /boot/", " "+root+"/boot/",
 		"/etc/systemd", root+"/etc/systemd", "/usr/local/bin", root+"/usr/local/bin", "/tmp/", root+"/").Replace(string(script))
-	cmd := exec.Command("sh", append([]string{"-s", "--", "--binary", binary}, args...)...)
+	cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-s", "--", "--binary", binary}, args...)...)
 	cmd.Stdin = strings.NewReader(moved)
 	cmd.Env = append(os.Environ(), "PATH="+stubDir+":"+os.Getenv("PATH"))
 	b, err := cmd.CombinedOutput()
