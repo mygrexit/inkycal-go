@@ -33,7 +33,9 @@ func (d *fakeDisplay) Size() (int, int)          { return 800, 480 }
 func (d *fakeDisplay) Show(f render.Frame) error { d.shows++; d.last = f; return d.err }
 func (d *fakeDisplay) Clear(cycles int) error    { d.clears += cycles; return nil }
 
+// fakePiSugar and fakeSystem can be changed with set while a loop runs.
 type fakePiSugar struct {
+	mu               sync.Mutex
 	alarms           []time.Time
 	alarmErr         error
 	failAfter        int // SetAlarm fails once more than failAfter alarms were set (0 = never)
@@ -41,11 +43,18 @@ type fakePiSugar struct {
 	rtcToPi, piToRTC int
 }
 
-func (p *fakePiSugar) Battery(context.Context) (float64, error)   { return 81, nil }
-func (p *fakePiSugar) PowerPlugged(context.Context) (bool, error) { return p.plugged, nil }
-func (p *fakePiSugar) RTCToPi(context.Context) error              { p.rtcToPi++; return nil }
-func (p *fakePiSugar) PiToRTC(context.Context) error              { p.piToRTC++; return nil }
+func (p *fakePiSugar) set(change func()) { p.mu.Lock(); defer p.mu.Unlock(); change() }
+
+func (p *fakePiSugar) Battery(context.Context) (float64, error) { return 81, nil }
+func (p *fakePiSugar) PowerPlugged(context.Context) (plugged bool, err error) {
+	p.set(func() { plugged = p.plugged })
+	return plugged, nil
+}
+func (p *fakePiSugar) RTCToPi(context.Context) error { p.set(func() { p.rtcToPi++ }); return nil }
+func (p *fakePiSugar) PiToRTC(context.Context) error { p.set(func() { p.piToRTC++ }); return nil }
 func (p *fakePiSugar) SetAlarm(_ context.Context, t time.Time, _ int) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.alarms = append(p.alarms, t)
 	if p.failAfter > 0 && len(p.alarms) > p.failAfter {
 		return errors.New("i2c timeout")
@@ -54,14 +63,20 @@ func (p *fakePiSugar) SetAlarm(_ context.Context, t time.Time, _ int) error {
 }
 
 type fakeSystem struct {
+	mu                  sync.Mutex
 	synced, maintenance bool
 	powerOffs           int
 }
 
-func (s *fakeSystem) NTPSynced() bool       { return s.synced }
-func (s *fakeSystem) Uptime() time.Duration { return 12 * time.Second }
-func (s *fakeSystem) PowerOff() error       { s.powerOffs++; return nil }
-func (s *fakeSystem) Maintenance() bool     { return s.maintenance }
+func (s *fakeSystem) set(change func()) { s.mu.Lock(); defer s.mu.Unlock(); change() }
+
+func (s *fakeSystem) NTPSynced() (synced bool) { s.set(func() { synced = s.synced }); return synced }
+func (s *fakeSystem) Uptime() time.Duration    { return 12 * time.Second }
+func (s *fakeSystem) PowerOff() error          { s.set(func() { s.powerOffs++ }); return nil }
+func (s *fakeSystem) Maintenance() (exists bool) {
+	s.set(func() { exists = s.maintenance })
+	return exists
+}
 
 // dotModule draws a dot; failModule always fails.
 type dotModule struct{ c config.Common }
@@ -260,6 +275,66 @@ func TestLoopStopsOnCancel(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// blockingNetwork waits for a network that does not come until the cycle is stopped.
+type blockingNetwork struct {
+	fakeNetwork
+	waiting chan struct{}
+}
+
+func (n *blockingNetwork) Wait(ctx context.Context, _ time.Duration) bool {
+	close(n.waiting)
+	<-ctx.Done()
+	return false
+}
+
+// `systemctl stop inkycal-go` or a reboot during a cycle: the cancelled modules must not
+// replace the good page with error hints, and the Pi must not power off under an SSH session.
+func TestStoppedCycleLeavesPanelAndPowerAlone(t *testing.T) {
+	o, d, _, s := testOptions(t, "Wait")
+	o.Settings.CalibrationHours = []int{10}
+	n := &blockingNetwork{waiting: make(chan struct{})}
+	o.Network = n
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error)
+	go func() { done <- Loop(ctx, o) }()
+	<-n.waiting
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("loop returned %v", err)
+	}
+	if s.powerOffs != 0 || d.shows != 0 || d.clears != 0 {
+		t.Errorf("%d power-offs, %d refreshes, %d calibrations", s.powerOffs, d.shows, d.clears)
+	}
+}
+
+// stopWhileShowing is a panel during whose refresh the service is stopped.
+type stopWhileShowing struct {
+	*fakeDisplay
+	radioOff <-chan struct{}
+	stop     func()
+}
+
+func (d stopWhileShowing) Show(f render.Frame) error {
+	<-d.radioOff
+	d.stop()
+	return d.fakeDisplay.Show(f)
+}
+
+// Stopped after the radio went off for the refresh: it comes back on, or the Pi would run on
+// without a way to reach it.
+func TestStopDuringRefreshSwitchesRadioBackOn(t *testing.T) {
+	o, d, _, s := testOptions(t, "Dot")
+	n := &fakeNetwork{up: true, offCh: make(chan struct{})}
+	ctx, cancel := context.WithCancel(t.Context())
+	o.Network, o.Display = n, stopWhileShowing{d, n.offCh, cancel}
+	if err := Loop(ctx, o); !errors.Is(err, context.Canceled) {
+		t.Errorf("loop returned %v", err)
+	}
+	if s.powerOffs != 0 || d.shows != 1 || n.off != 1 || n.on != 2 { // on: at the start and after the refresh
+		t.Errorf("power-offs %d, shows %d, radio off %d, on %d", s.powerOffs, d.shows, n.off, n.on)
 	}
 }
 
@@ -471,11 +546,18 @@ type fakeNetwork struct {
 	up             bool
 	waits, off, on int
 	offErr         error
+	offCh          chan struct{} // closed by RadioOff, if set
 }
 
 func (n *fakeNetwork) Wait(context.Context, time.Duration) bool { n.waits++; return n.up }
-func (n *fakeNetwork) RadioOff() error                          { n.off++; return n.offErr }
-func (n *fakeNetwork) RadioOn() error                           { n.on++; return nil }
+func (n *fakeNetwork) RadioOff() error {
+	n.off++
+	if n.offCh != nil {
+		close(n.offCh)
+	}
+	return n.offErr
+}
+func (n *fakeNetwork) RadioOn() error { n.on++; return nil }
 
 func TestRunCycleWaitsForNetworkAndSwitchesRadioOffBeforePowerOff(t *testing.T) {
 	o, d, _, _ := testOptions(t, "Dot")

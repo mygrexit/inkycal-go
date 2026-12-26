@@ -66,7 +66,7 @@ type Result struct {
 func Loop(ctx context.Context, o *Options) error {
 	for {
 		res, err := RunCycle(ctx, o)
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			slog.Error("cycle failed", "err", err)
 		}
 		if res.PowerOff {

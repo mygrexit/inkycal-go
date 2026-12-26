@@ -72,7 +72,7 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	c.res.Timings.Display = time.Since(c.start) - c.res.Timings.Modules - c.res.Timings.Render
 	c.renewAlarm(ctx)
 	c.save(frame, clean > 0, err)
-	c.decidePower()
+	c.decidePower(ctx)
 	c.report()
 	return c.res, err
 }
@@ -123,6 +123,9 @@ func waitForNetwork(ctx context.Context, n Network) {
 // draw runs the modules and packs their page for the panel.
 func (c *cycle) draw(ctx context.Context) (render.Frame, error) {
 	page, err := Compose(ctx, c.composeOptions(), c.now)
+	if err == nil {
+		err = ctx.Err() // stopped: the page only says that the modules were
+	}
 	if err != nil {
 		return render.Frame{}, err
 	}
@@ -199,8 +202,10 @@ func (c *cycle) switchRadioOff() {
 	slog.Info("radio off for the refresh, powering off afterwards")
 }
 
-func (c *cycle) decidePower() {
-	c.res.PowerOff = c.mayPowerOff()
+// decidePower settles whether the device powers off. It stays on when the service was
+// stopped during the cycle: someone works on it.
+func (c *cycle) decidePower(ctx context.Context) {
+	c.res.PowerOff = c.mayPowerOff() && ctx.Err() == nil
 	if c.power.radioOff && !c.res.PowerOff { // staying on after all: keep the device reachable
 		if err := c.Network.RadioOn(); err != nil {
 			slog.Error("switching the radio back on failed", "err", err)
