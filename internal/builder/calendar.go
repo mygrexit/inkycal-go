@@ -40,7 +40,7 @@ func (s *Server) testCalendar(w http.ResponseWriter, r *http.Request) ([]byte, e
 	defer cancel()
 	client := *s.live
 	client.NoStale = true // an old copy says nothing about the address
-	now := time.Now()
+	now := s.now()
 	events, _, err := ical.Load(ctx, &client, []string{strings.TrimSpace(req.URL)}, nil, now, now.AddDate(0, 2, 0), time.Local)
 	if err != nil {
 		msg, hint := userError(err)

@@ -6,7 +6,7 @@ ARCH    ?= arm64
 GOFMT   := $(shell go env GOROOT)/bin/gofmt
 GODIRS  := cmd internal tools deploy
 
-.PHONY: setup dev test lint format check uitest bench wakebench build-arm64 build-armv7 build-armv6 release deploy
+.PHONY: setup dev test lint format check uitest pictures bench wakebench build-arm64 build-armv7 build-armv6 release deploy
 
 setup:
 	go mod download
@@ -42,6 +42,11 @@ check: lint
 uitest:
 	go build -o tmp/uitest/$(BIN) ./cmd/inkycal
 	INKYCAL_BIN=tmp/uitest/$(BIN) node --test --test-concurrency=4 tools/uitest/*.test.mjs
+
+# The pictures of docs/images (needs Playwright and ffmpeg); ONLY=drag for one of them.
+pictures:
+	go test -c -o tmp/pictures/builder.test ./internal/builder
+	DEMO=tmp/pictures/builder.test ONLY=$(ONLY) node tools/pictures/take.mjs
 
 # In-process benchmarks of the wake path; compare two runs with benchstat.
 bench:

@@ -46,7 +46,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) ([]byte, error)
 	start := time.Now()
 	composed, err := app.Compose(ctx, app.ComposeOptions{
 		Settings: st, PanelW: panel.W, PanelH: panel.H, Fetch: client, Loc: time.Local, Registry: s.cfg.Registry,
-	}, start)
+	}, s.now())
 	if err != nil {
 		return nil, refuse(http.StatusBadRequest, userMessage(err))
 	}

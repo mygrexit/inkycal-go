@@ -37,6 +37,7 @@ type Server struct {
 	renderMu sync.Mutex
 	cached   *fetch.Client // FreshFor: previews while editing
 	live     *fetch.Client // "refresh data"
+	now      func() time.Time
 }
 
 func New(cfg Config) (*Server, error) {
@@ -45,7 +46,7 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	cache := filepath.Join(cfg.StateDir, "http")
-	s := &Server{cfg: cfg, token: token, cached: fetch.New(cache), live: fetch.New(cache)}
+	s := &Server{cfg: cfg, token: token, cached: fetch.New(cache), live: fetch.New(cache), now: time.Now}
 	s.cached.FreshFor = freshFor
 	s.cached.Prune(14 * 24 * time.Hour) // as the panel does after each update
 	return s, nil

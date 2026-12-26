@@ -50,6 +50,7 @@ func galleryServer(now time.Time) http.Handler {
 		"/api/v1/tasks":    galleryTasks,
 		"/town.xml":        galleryNews,
 		"/{$}":             `{"joke":"Why is the calendar so popular? It has a lot of dates."}`,
+		"/v1/search":       `{"results":[{"name":"Hillside","latitude":50.5,"longitude":9.5,"country":"Germany","country_code":"DE","admin1":"Hesse"}]}`,
 		"/info.0.json":     `{"num":9999,"title":"E-paper","img":"https://imgs.xkcd.com/comics/e-paper.png"}`,
 	} {
 		mux.HandleFunc(path, testkit.Answer(body))
