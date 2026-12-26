@@ -49,14 +49,15 @@ func drawDay(c *render.Canvas, v dayView, lang string) {
 
 	// Wind gauge and sun times, right-aligned column.
 	small := render.Style{Font: render.FontDefault, Size: c.SizeForCap(render.FontDefault, u(20))}
-	colX := right - u(170)
-	iconW := u(44)
+	iconW, gap := u(44), u(14)
+	sunW := max(c.Advance(v.Sunrise, small), c.Advance(v.Sunset, small))
+	colX := right - max(u(170), iconW+gap+sunW) // "10:02 pm" in a wide font needs more
 	drawWind(c, colX, u(6), iconW, u(36), v.Wind)
 	if v.Sunrise != "" { // none in polar day or night
 		c.Icon(colX, u(46), iconW, u(36), forecast.GlyphSunrise, render.FontWeather, render.InkBlack, 0.95)
-		c.Text(colX+iconW+u(14), u(74), v.Sunrise, small, render.InkBlack)
+		c.Text(colX+iconW+gap, u(74), v.Sunrise, small, render.InkBlack)
 		c.Icon(colX, u(88), iconW, u(36), forecast.GlyphSunset, render.FontWeather, render.InkBlack, 0.95)
-		c.Text(colX+iconW+u(14), u(116), v.Sunset, small, render.InkBlack)
+		c.Text(colX+iconW+gap, u(116), v.Sunset, small, render.InkBlack)
 	}
 
 	// Timeline: the observation plus the coming 3-hour slots of today.
