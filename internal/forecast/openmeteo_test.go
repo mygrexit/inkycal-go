@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,29 @@ func TestOpenMeteoMapsToTheSameModel(t *testing.T) {
 	}
 	if points[1].Icon != "10d" || points[2].Icon != "04d" || points[1].Gust != 5.5 || points[1].Wind != 2.0 {
 		t.Errorf("slot 09:00 %+v / 12:00 %+v", points[1], points[2])
+	}
+}
+
+// Open-Meteo sends null for an hour it has no value for; that is not 0° or a clear sky.
+func TestOpenMeteoLeavesOutHoursWithoutValues(t *testing.T) {
+	loc := testkit.Berlin(t)
+	body := forecasttest.OpenMeteo(time.Date(2026, 10, 13, 6, 0, 0, 0, loc), 12) // slots at 6, 9, 12 and 15
+	for name, gap := range map[string][2]string{
+		"temperature": {"5.0,5.5,6.0", "5.0,null,6.0"},
+		"code":        {`"weather_code":[3,61,61,61,`, `"weather_code":[3,61,61,null,`},
+	} {
+		fc, _ := serveOpenMeteo(t, strings.Replace(body, gap[0], gap[1], 1))
+		r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(context.Background(), fc, loc, Want{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hours []int
+		for _, p := range r.Points {
+			hours = append(hours, p.Time.Hour())
+		}
+		if !slices.Equal(hours, []int{6, 12, 15}) {
+			t.Errorf("no %s at 9: slots at %v, want 6, 12 and 15", name, hours)
+		}
 	}
 }
 

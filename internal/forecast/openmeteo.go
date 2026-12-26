@@ -26,13 +26,13 @@ type omResponse struct {
 		UV        *float64 `json:"uv_index"`
 	} `json:"current"`
 	Hourly struct {
-		Time   []int64   `json:"time"`
-		Temp   []float64 `json:"temperature_2m"`
-		Code   []int     `json:"weather_code"`
-		Precip []float64 `json:"precipitation"`
-		Wind   []float64 `json:"wind_speed_10m"`
-		Gust   []float64 `json:"wind_gusts_10m"`
-		IsDay  []int     `json:"is_day"`
+		Time   []int64    `json:"time"`
+		Temp   []*float64 `json:"temperature_2m"` // null for an hour without a value
+		Code   []*int     `json:"weather_code"`
+		Precip []float64  `json:"precipitation"`
+		Wind   []float64  `json:"wind_speed_10m"`
+		Gust   []float64  `json:"wind_gusts_10m"`
+		IsDay  []int      `json:"is_day"`
 	} `json:"hourly"`
 	Daily struct {
 		Sunrise []int64 `json:"sunrise"`
@@ -93,10 +93,10 @@ func (o openMeteo) fetch(ctx context.Context, fc *fetch.Client, loc *time.Locati
 	}
 	for i := range n {
 		at := time.Unix(h.Time[i], 0).In(loc)
-		if at.Hour()%3 != 0 {
+		if at.Hour()%3 != 0 || h.Temp[i] == nil || h.Code[i] == nil {
 			continue
 		}
-		p := Point{Time: at, Temp: h.Temp[i], Icon: wmoIcon(h.Code[i], h.IsDay[i] == 1),
+		p := Point{Time: at, Temp: *h.Temp[i], Icon: wmoIcon(*h.Code[i], h.IsDay[i] == 1),
 			Wind: h.Wind[i], Gust: max(h.Gust[i], h.Wind[i])}
 		for j := max(0, i-2); j <= i; j++ { // each value is the preceding hour's sum
 			p.Precip += h.Precip[j]
