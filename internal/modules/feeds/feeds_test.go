@@ -70,6 +70,24 @@ func TestEntriesFromRSSAndAtom(t *testing.T) {
 	}
 }
 
+// Many feeds send the full text and no summary (GitHub releases, Reddit).
+func TestEntriesWithoutSummaryShowTheirContent(t *testing.T) {
+	for name, src := range map[string]string{
+		"atom": `<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+			<entry><title>v1.27</title><content type="html">&lt;p&gt;Faster maps.&lt;/p&gt;</content></entry></feed>`,
+		"rss": `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>A</title>
+			<item><title>v1.27</title><content:encoded><![CDATA[<p>Faster maps.</p>]]></content:encoded></item></channel></rss>`,
+	} {
+		f, err := gofeed.NewParser().ParseString(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := entriesFromFeed(f); !slices.Equal(got, []item{{"v1.27", "Faster maps.", "A"}}) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 func TestFetchEntriesSkipsBrokenFeed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

@@ -73,13 +73,19 @@ func entry(title, description, source string) item {
 }
 
 // entriesFromFeed keeps only items with a summary, like Python's `"summary" in posts`.
+// Without one the full text counts, as in feedparser: many Atom feeds (GitHub releases,
+// Reddit) send nothing else.
 func entriesFromFeed(f *gofeed.Feed) []item {
 	var out []item
 	for _, it := range f.Items {
-		if strings.TrimSpace(it.Description) == "" {
+		text := it.Description
+		if strings.TrimSpace(text) == "" {
+			text = it.Content
+		}
+		if strings.TrimSpace(text) == "" {
 			continue
 		}
-		out = append(out, entry(it.Title, it.Description, f.Title))
+		out = append(out, entry(it.Title, text, f.Title))
 	}
 	return out
 }
