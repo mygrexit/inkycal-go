@@ -231,6 +231,20 @@ END:VCALENDAR
 	}
 }
 
+// Some programs put their own name before the zone's; that name can have three parts.
+func TestMapTZIDWithPrefix(t *testing.T) {
+	for id, want := range map[string]string{
+		"/mozilla.org/20050126_1/Europe/Berlin":                           "Europe/Berlin",
+		"/mozilla.org/20050126_1/America/Indiana/Knox":                    "America/Indiana/Knox",
+		"/freeassociation.sourceforge.net/America/Argentina/Buenos_Aires": "America/Argentina/Buenos_Aires",
+		"My/Zone/": time.Local.String(),
+	} {
+		if got := mapTZID(id).String(); got != want {
+			t.Errorf("%s is taken as %s, want %s", id, got, want)
+		}
+	}
+}
+
 func TestLoadKeepsWorkingCalendarsWhenOneFails(t *testing.T) {
 	loc := testkit.Berlin(t)
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(testICS)) }))

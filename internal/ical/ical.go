@@ -45,8 +45,9 @@ func mapTZID(s string) *time.Location {
 	if loc, err := time.LoadLocation(s); err == nil && s != "" && s != "Local" {
 		return loc
 	}
-	if parts := strings.Split(s, "/"); len(parts) >= 2 {
-		if loc, err := time.LoadLocation(strings.Join(parts[len(parts)-2:], "/")); err == nil {
+	parts := strings.Split(s, "/")
+	for i := range len(parts) - 1 { // the longest name first: America/Indiana/Knox
+		if loc, err := time.LoadLocation(strings.Join(parts[i:], "/")); err == nil {
 			return loc
 		}
 	}
