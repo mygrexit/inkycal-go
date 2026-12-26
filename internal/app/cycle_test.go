@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"inkycal/internal/config"
 	"inkycal/internal/layout"
+	"inkycal/internal/modules"
 	"inkycal/internal/problem"
 	"inkycal/internal/render"
 	"inkycal/internal/state"
@@ -408,4 +411,34 @@ func TestUnusableGridStillSleeps(t *testing.T) {
 	if st, _ := state.Load(o.StateDir); st.Counter != 0 || st.LastHash != "" {
 		t.Errorf("state %+v of a cycle without a page", st)
 	}
+}
+
+// hangingModule does not look at its context, like a parser that comes to no end.
+type hangingModule struct{}
+
+func (hangingModule) Generate(context.Context, *modules.Env) (*render.Canvas, error) {
+	time.Sleep(24 * time.Hour)
+	return nil, errors.New("hanging: too late")
+}
+
+// A module that hangs is given up with a hint. The others are shown, and above all the
+// device gets its wake alarm and powers off instead of staying awake until it is empty.
+func TestHangingModuleDoesNotKeepTheDeviceAwake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o, d, p, _ := testOptions(t, "Dot", "Hang", "Dot")
+		o.Registry = maps.Clone(testRegistry)
+		o.Registry["Hang"] = func(config.Common, json.RawMessage) (modules.Module, error) { return hangingModule{}, nil }
+		start := time.Now()
+		res := mustCycle(t, o)
+		if took := time.Since(start); took > 2*time.Minute {
+			t.Errorf("the cycle took %s", took)
+		}
+		if d.shows != 1 || len(p.alarms) != 1 || !res.PowerOff {
+			t.Errorf("shows %d, alarms %v, power off %v", d.shows, p.alarms, res.PowerOff)
+		}
+		if len(res.ModuleErrors) != 1 || !strings.HasPrefix(res.ModuleErrors[0], "Hang: ") {
+			t.Errorf("module errors %q, want one of Hang", res.ModuleErrors)
+		}
+		time.Sleep(24 * time.Hour) // the module has to end before the test does
+	})
 }

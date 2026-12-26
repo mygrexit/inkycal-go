@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"inkycal/internal/config"
@@ -17,7 +16,10 @@ import (
 	"inkycal/internal/timefmt"
 )
 
-const moduleTimeout = 60 * time.Second // for all modules together, they run at once
+const (
+	moduleTimeout = 60 * time.Second // to fetch; for all modules together, they run at once
+	drawTime      = 15 * time.Second // after that, to draw what the cache has
+)
 
 // ModuleStatus is how one module of settings.json fared, in settings order.
 type ModuleStatus struct {
@@ -111,64 +113,76 @@ type moduleOutcome struct {
 	stale bool
 }
 
-// fail records a tile's error and writes the matching hint into its image.
-func (oc *moduleOutcome) fail(err error, t tile) {
-	oc.err = err
-	drawHint(oc.img, errorHint(t.name, err, t.common.Language))
-}
-
-// runModules runs the tiles' modules concurrently; a tile that cannot run shows its hint.
+// runModules runs the tiles' modules concurrently; a tile that cannot run shows its hint,
+// and so does one that is not done in time: the wake alarm is not set yet.
 func runModules(ctx context.Context, o ComposeOptions, now time.Time, tiles []tile) []moduleOutcome {
+	late := time.After(moduleTimeout + drawTime)
 	ctx, cancel := context.WithTimeout(ctx, moduleTimeout)
 	defer cancel()
-	out := make([]moduleOutcome, len(tiles))
-	var wg sync.WaitGroup
-	for i, t := range tiles {
-		out[i].img = t.canvas()
-		if !t.placed {
-			out[i].err = t.err // no section: nothing to draw, only the error to report
-			continue
-		}
-		if t.err != nil {
-			out[i].fail(t.err, t)
-			continue
-		}
-		factory, ok := o.Registry[t.name]
-		if !ok {
-			out[i].fail(problem.Mark(problem.UnknownModule, fmt.Errorf("unknown module %q", t.name)), t)
-			continue
-		}
-		wg.Go(func() {
-			defer func() {
-				if r := recover(); r != nil {
-					// The module may have panicked mid-drawing: hint on a fresh canvas.
-					out[i].img = t.canvas()
-					out[i].fail(fmt.Errorf("%s panicked: %v", t.name, r), t)
-				}
-			}()
-			m, err := factory(t.common, t.config)
-			if err != nil {
-				out[i].fail(fmt.Errorf("%s: %w", t.name, err), t)
-				return
-			}
-			env := &modules.Env{Now: now, Loc: o.Loc, Fetch: o.Fetch, Theme: t.theme}
-			cv, err := m.Generate(ctx, env)
-			if err != nil {
-				out[i].fail(fmt.Errorf("%s: %w", t.name, err), t)
-				return
-			}
-			out[i].img = cv
-			out[i].stale = env.Stale
-		})
+	type finished struct {
+		tile int
+		moduleOutcome
 	}
-	wg.Wait()
-	// Own colours are applied to the finished image, so modules need not know them.
+	results := make(chan finished, len(tiles)) // has room for one that nobody waits for any more
 	for i, t := range tiles {
+		go func() { results <- finished{i, t.run(ctx, o, now)} }()
+	}
+	out := make([]moduleOutcome, len(tiles))
+collect:
+	for range tiles {
+		select {
+		case r := <-results:
+			out[r.tile] = r.moduleOutcome
+		case <-late:
+			break collect
+		}
+	}
+	for i, t := range tiles {
+		if out[i].img == nil {
+			out[i] = t.fail(fmt.Errorf("%s: hangs, given up: %w", t.name, context.DeadlineExceeded))
+		}
+		// Own colours are applied to the finished image, so modules need not know them.
 		if t.inks != nil {
 			out[i].img.Recolor(*t.inks)
 		}
 	}
 	return out
+}
+
+// run draws the tile with its module.
+func (t tile) run(ctx context.Context, o ComposeOptions, now time.Time) (oc moduleOutcome) {
+	if !t.placed {
+		return moduleOutcome{img: t.canvas(), err: t.err} // no section: nothing to draw, only the error to report
+	}
+	if t.err != nil {
+		return t.fail(t.err)
+	}
+	factory, ok := o.Registry[t.name]
+	if !ok {
+		return t.fail(problem.Mark(problem.UnknownModule, fmt.Errorf("unknown module %q", t.name)))
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			oc = t.fail(fmt.Errorf("%s panicked: %v", t.name, r))
+		}
+	}()
+	m, err := factory(t.common, t.config)
+	if err != nil {
+		return t.fail(fmt.Errorf("%s: %w", t.name, err))
+	}
+	env := &modules.Env{Now: now, Loc: o.Loc, Fetch: o.Fetch, Theme: t.theme}
+	img, err := m.Generate(ctx, env)
+	if err != nil {
+		return t.fail(fmt.Errorf("%s: %w", t.name, err))
+	}
+	return moduleOutcome{img: img, stale: env.Stale}
+}
+
+// fail is the outcome of a tile without a picture: a hint that says why.
+func (t tile) fail(err error) moduleOutcome {
+	img := t.canvas()
+	drawHint(img, errorHint(t.name, err, t.common.Language))
+	return moduleOutcome{img: img, err: err}
 }
 
 // infoText reproduces Python's info line (timestamp only without image_hash, which would defeat the hash).
