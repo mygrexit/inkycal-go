@@ -268,9 +268,9 @@ func (c *Client) load(key string) ([]byte, time.Time, bool) {
 	return body, st.ModTime(), true
 }
 
-// Redact hides the secrets of a URL before it reaches a log or an error: the query
-// string (API keys) and path segments that are tokens, as in the private calendar
-// addresses of Google (private-…), iCloud and Outlook.
+// Redact hides the secrets of a URL before it reaches a log or an error: a name and
+// password before the host, the query string (API keys) and path segments that are
+// tokens, as in the private calendar addresses of Google (private-…), iCloud and Outlook.
 func Redact(url string) string { return redact(url) }
 
 // urlInText and queryInText find what RedactText rewrites: URLs, and query strings
@@ -294,7 +294,10 @@ func redact(url string) string {
 		return url
 	}
 	segs := strings.Split(rest, "/")
-	for i := 1; i < len(segs); i++ { // segs[0] is the host
+	if i := strings.LastIndexByte(segs[0], '@'); i >= 0 { // segs[0] is the host
+		segs[0] = "…" + segs[0][i:]
+	}
+	for i := 1; i < len(segs); i++ {
 		// a token may be followed by an extension (".ics") or by text after the URL (":")
 		s := segs[i]
 		j := strings.IndexFunc(s, func(r rune) bool { return !isTokenRune(r) })

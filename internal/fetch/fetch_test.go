@@ -176,6 +176,8 @@ func TestRedactHidesPathTokens(t *testing.T) {
 		"https://api.open-meteo.com/v1/forecast":                         "https://api.open-meteo.com/v1/forecast",
 		"https://example.com/family/calendar.ics":                        "https://example.com/family/calendar.ics",
 		"https://cal.example/feeds/8f2e9c71d4a54b6f9e3a1c0d2b7e8f90.ics": "https://cal.example/feeds/….ics",
+		"https://anna:PASSWORD@cloud.example/family.ics":                 "https://…@cloud.example/family.ics",
+		"https://anna:P@SS@cloud.example":                                "https://…@cloud.example",
 	}
 	for in, want := range cases {
 		if got := Redact(in); got != want {
@@ -190,6 +192,7 @@ func TestRedactHidesPathTokens(t *testing.T) {
 		"GET webcal://p52-caldav.icloud.com/published/2/MTIzNDU2Nzg5MDEyMzQ1Njc4OTBhYmNkZWZn: HTTP 404", // token before ':'
 		"GET HTTPS://api.x/w?appid=SECRET: HTTP 401",                                                    // upper-case scheme
 		"bad path /data/2.5/weather?appid=SECRET",                                                       // no scheme at all
+		"GET https://anna:SECRET@cloud.example/family.ics: HTTP 404",
 	} {
 		if got := RedactText(msg); strings.Contains(got, "SECRET") || strings.Contains(got, "MTIzNDU2") {
 			t.Errorf("RedactText(%q) = %q", msg, got)
