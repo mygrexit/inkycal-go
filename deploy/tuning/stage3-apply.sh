@@ -19,10 +19,14 @@ sed -n 's/^psk=//p' "$profile" >"$BK/pass"
 	echo "ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev"
 	echo "update_config=0"
 	echo "country=DE"
-	wpa_passphrase "$ssid" <"$BK/pass" | grep -v '^\s*#psk='
+	if grep -qix '[0-9a-f]\{64\}' "$BK/pass"; then # stored as the key already
+		printf 'network={\n\tssid="%s"\n\tpsk=%s\n}\n' "$ssid" "$(cat "$BK/pass")"
+	else
+		wpa_passphrase "$ssid" <"$BK/pass" | grep -v '^\s*#psk='
+	fi
 } >/etc/wpa_supplicant/wpa_supplicant-wlan0.conf
 rm -f "$BK/pass"
-grep -q 'psk=[0-9a-f]\{64\}' /etc/wpa_supplicant/wpa_supplicant-wlan0.conf
+grep -qi 'psk=[0-9a-f]\{64\}' /etc/wpa_supplicant/wpa_supplicant-wlan0.conf
 
 umask 022
 mkdir -p /etc/systemd/network /etc/systemd/system/wpa_supplicant@wlan0.service.d
