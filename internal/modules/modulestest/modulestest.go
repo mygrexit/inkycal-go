@@ -6,7 +6,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -125,21 +124,12 @@ func jsonKeys(t reflect.Type) []string {
 }
 
 func keyDiff(want, got map[string]bool) string {
-	var missing, extra []string
-	for k := range want {
-		if !got[k] {
-			missing = append(missing, k)
-		}
+	without := func(set, other map[string]bool) string {
+		return strings.Join(slices.DeleteFunc(slices.Sorted(maps.Keys(set)), func(k string) bool { return other[k] }), ",")
 	}
-	for k := range got {
-		if !want[k] {
-			extra = append(extra, k)
-		}
-	}
-	sort.Strings(missing)
-	sort.Strings(extra)
-	if len(missing)+len(extra) == 0 {
+	missing, extra := without(want, got), without(got, want)
+	if missing+extra == "" {
 		return ""
 	}
-	return "missing " + strings.Join(missing, ",") + "; extra " + strings.Join(extra, ",")
+	return "missing " + missing + "; extra " + extra
 }

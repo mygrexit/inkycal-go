@@ -9,7 +9,7 @@ import (
 )
 
 // Common parses a module's JSON config into the shared keys; a parse error fails the test.
-func Common(t *testing.T, raw string) config.Common {
+func Common(t testing.TB, raw string) config.Common {
 	t.Helper()
 	c, err := config.ParseCommon(json.RawMessage(raw))
 	if err != nil {
