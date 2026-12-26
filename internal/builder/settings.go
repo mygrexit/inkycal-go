@@ -34,7 +34,23 @@ func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) ([]byte, er
 		w.Header().Set("X-Inkycal-New", "1")
 		return []byte(newSettings), nil
 	}
-	return data, err
+	if err != nil {
+		return nil, err
+	}
+	return data, checkJSON(s.cfg.SettingsPath, data)
+}
+
+// checkJSON says where a file that was edited by hand is broken.
+func checkJSON(path string, data []byte) error {
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // Windows editors put a byte order mark first
+	wrong, ok := errors.AsType[*json.SyntaxError](json.Unmarshal(data, new(json.RawMessage)))
+	if !ok {
+		return nil
+	}
+	before := data[:max(0, wrong.Offset-1)]
+	line := 1 + bytes.Count(before, []byte("\n"))
+	column := len(before) - bytes.LastIndexByte(before, '\n')
+	return refuse(http.StatusUnprocessableEntity, fmt.Sprintf("%s has a mistake in line %d, column %d: %v", path, line, column, wrong))
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) ([]byte, error) {

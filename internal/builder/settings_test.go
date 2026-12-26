@@ -117,3 +117,18 @@ func TestSaveWritesThroughLink(t *testing.T) {
 		t.Errorf("backup:\n%s", bak)
 	}
 }
+
+// A file that is no JSON is refused with its name and the place of the mistake: the page
+// can show no more than that.
+func TestSettingsSaysWhereAFileIsBroken(t *testing.T) {
+	s, path := newTestServer(t, "{\n  \"model\": \"epd_7_in_5_v2_colour\",\n  \"modules\": [],\n}\n")
+	rec := do(t, s, "GET", "/api/settings", "", true)
+	if body := rec.Body.String(); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, path) || !strings.Contains(body, "line 4, column 1") {
+		t.Errorf("%d %s", rec.Code, body)
+	}
+	// a byte order mark is no mistake: the panel skips it too
+	s, _ = newTestServer(t, "\ufeff"+gridSettings)
+	if rec := do(t, s, "GET", "/api/settings", "", true); rec.Code != http.StatusOK {
+		t.Errorf("byte order mark: %d %s", rec.Code, rec.Body)
+	}
+}

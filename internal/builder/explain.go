@@ -1,6 +1,8 @@
 package builder
 
 import (
+	"strings"
+
 	"inkycal/internal/fetch"
 	"inkycal/internal/problem"
 )
@@ -25,7 +27,16 @@ var advice = map[problem.Kind]string{
 }
 
 // explain is the advice for err, "" when there is nothing better to say than the error.
-func explain(err error) string { return advice[problem.Classify(err)] }
+func explain(err error) string {
+	// net/http has no error of its own for these. They are no kind either: the panel's hint
+	// for them stays as it is.
+	for _, text := range []string{"unsupported protocol scheme", "no Host in request URL"} {
+		if strings.Contains(err.Error(), text) {
+			return "This is not a web address: one starts with https://, a calendar's also with webcal://."
+		}
+	}
+	return advice[problem.Classify(err)]
+}
 
 // userError is an error as the builder shows it: secrets in URLs hidden, plus advice.
 func userError(err error) (msg, hint string) {
