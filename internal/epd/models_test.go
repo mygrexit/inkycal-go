@@ -24,14 +24,18 @@ func TestPanels(t *testing.T) {
 		}
 		names[p.Name], codes[p.Model] = true, true
 	}
-	if !slices.IsSortedFunc(ps, func(a, b Panel) int { return cmp.Compare(a.Inches, b.Inches) }) {
+	real := slices.IndexFunc(ps, func(p Panel) bool { return p.Group == noPanel })
+	if !slices.IsSortedFunc(ps[:real], func(a, b Panel) int { return cmp.Compare(a.Inches, b.Inches) }) {
 		t.Error("panels not sorted by size")
+	}
+	if slices.ContainsFunc(ps[real:], func(p Panel) bool { return p.Group != noPanel }) {
+		t.Error("a panel comes after the entries without a display")
 	}
 }
 
 func TestFind(t *testing.T) {
 	want := Panel{Model: "epd_12_in_48_colour_V2", Name: "Waveshare 12.48″ V2 · black, white, red", Inches: 12.48,
-		Inks: "bwr", W: 1304, H: 984, Group: "12–13″", Hint: "Current colour version (sticker on the back says V2)."}
+		Inks: "bwr", W: 1304, H: 984, Group: "12–13″", Hint: "The current colour version; a sticker on the back says V2."}
 	if got, ok := Find(want.Model); !ok || got != want {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}

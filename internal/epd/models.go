@@ -1,7 +1,6 @@
 package epd
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"time"
@@ -27,37 +26,38 @@ const (
 )
 
 const (
-	hint5in83V1 = "V1 has 600 × 448 pixels; newer panels are V2."
-	hint5in83V2 = "V2 has 648 × 480 pixels (sticker on the back)."
-	hint7in5V2  = "800 × 480 pixels, the most common 7.5″ panel."
-	hint7in5HD  = "880 × 528 pixels, sold as HD or V3."
+	hint5in83V1 = "The older version; a sticker on the back says V2 on newer ones."
+	hint5in83V2 = "The current version; a sticker on the back says V2."
+	hint7in5V2  = "The most common 7.5″ panel."
+	hint7in5HD  = "Sold as HD or V3."
 	hintIT8951  = "16 grey levels, driven by the IT8951 board."
-	hintFile    = "Writes the picture to a file — for trying things out."
+	hintFile    = "Writes the picture to a file, for trying things out."
 )
 
-// models are all supported displays. epd5in83b_V2 takes a colour picture but drives its
-// panel in black and white, see newEPD5in83bV2.
+// models are all supported displays, smallest first, the ones without a panel last.
+// epd5in83b_V2 takes a colour picture but drives its panel in black and white, see
+// newEPD5in83bV2.
 var models = []model{
 	{"epd_4_in_2", "Waveshare 4.2″", 4.2, bw, 400, 300, "", onHAT(newEPD4in2)},
-	{"epd_4_in_2_colour", "Waveshare 4.2″ (B/C)", 4.2, bwr, 400, 300, "Colour models print red (B) or yellow (C): choose yours under Page.", onHAT(newEPD4in2Colour)},
+	{"epd_4_in_2_colour", "Waveshare 4.2″ (B/C)", 4.2, bwr, 400, 300, "Red (B) or yellow (C).", onHAT(newEPD4in2Colour)},
 	{"epd_5_in_83", "Waveshare 5.83″ V1", 5.83, bw, 600, 448, hint5in83V1, onHAT(newEPD5in83)},
 	{"epd_5_in_83_colour", "Waveshare 5.83″ V1 (B/C)", 5.83, bwr, 600, 448, hint5in83V1, onHAT(newEPD5in83Colour)},
 	{"epd_5_in_83_V2", "Waveshare 5.83″ V2", 5.83, bw, 648, 480, hint5in83V2, onHAT(newEPD5in83V2)},
 	{"epd5in83b_V2", "Waveshare 5.83″ V2 (B)", 5.83, bwr, 648, 480, hint5in83V2, onHAT(newEPD5in83bV2)},
-	{"epd_7_in_5", "Waveshare 7.5″ V1", 7.5, bw, 640, 384, "The first 7.5″ panel: 640 × 384 pixels.", onHAT(newEPD7in5)},
-	{"epd_7_in_5_colour", "Waveshare 7.5″ V1 (B/C)", 7.5, bwr, 640, 384, "The first 7.5″ panel: 640 × 384 pixels. Red (B) or yellow (C).", onHAT(newEPD7in5Colour)},
+	{"epd_7_in_5", "Waveshare 7.5″ V1", 7.5, bw, 640, 384, "The first 7.5″ panel.", onHAT(newEPD7in5)},
+	{"epd_7_in_5_colour", "Waveshare 7.5″ V1 (B/C)", 7.5, bwr, 640, 384, "The first 7.5″ panel. Red (B) or yellow (C).", onHAT(newEPD7in5Colour)},
 	{"epd_7_in_5_v2", "Waveshare 7.5″ V2", 7.5, bw, 800, 480, hint7in5V2, onHAT(newEPD7in5V2)},
 	{"epd_7_in_5_v2_colour", "Waveshare 7.5″ V2 (B)", 7.5, bwr, 800, 480, hint7in5V2, onHAT(newEPD7in5V2Colour)},
 	{"epd_7_in_5_v3", "Waveshare 7.5″ HD", 7.5, bw, 880, 528, hint7in5HD, onHAT(newEPD7in5V3)},
 	{"epd_7_in_5_v3_colour", "Waveshare 7.5″ HD (B)", 7.5, bwr, 880, 528, hint7in5HD, onHAT(newEPD7in5V3Colour)},
-	{"epd_12_in_48", "Waveshare 12.48″", 12.48, bw, w12, h12, "", onHAT12(newEPD12in48)},
-	{"epd_12_in_48_colour", "Waveshare 12.48″ V1 (B)", 12.48, bwr, w12, h12, "Older colour version; the current one is V2.", onHAT12(newEPD12in48Colour)},
-	{"epd_12_in_48_colour_V2", "Waveshare 12.48″ V2", 12.48, bwr, w12, h12, "Current colour version (sticker on the back says V2).", onHAT12(newEPD12in48V2)},
-	{"epd_13_in_3", "Waveshare 13.3″ (K)", 13.3, bw, 960, 680, "", onHAT(newEPD13in3)},
-	{"epd_13_in_3_colour", "Waveshare 13.3″ (B)", 13.3, bwr, 960, 680, "", onHAT(newEPD13in3Colour)},
 	{"7_in_8", "Waveshare 7.8″ IT8951 HAT", 7.8, gray16, 1872, 1404, hintIT8951, onIT8951{}},
 	{"9_in_7", "Waveshare 9.7″ IT8951 HAT", 9.7, gray16, 1200, 825, hintIT8951, onIT8951{}},
 	{"10_in_3", "Waveshare 10.3″ IT8951 HAT", 10.3, gray16, 1872, 1404, hintIT8951, onIT8951{mirror: true}},
+	{"epd_12_in_48", "Waveshare 12.48″", 12.48, bw, w12, h12, "", onHAT12(newEPD12in48)},
+	{"epd_12_in_48_colour", "Waveshare 12.48″ V1 (B)", 12.48, bwr, w12, h12, "Older colour version; the current one is V2.", onHAT12(newEPD12in48Colour)},
+	{"epd_12_in_48_colour_V2", "Waveshare 12.48″ V2", 12.48, bwr, w12, h12, "The current colour version; a sticker on the back says V2.", onHAT12(newEPD12in48V2)},
+	{"epd_13_in_3", "Waveshare 13.3″ (K)", 13.3, bw, 960, 680, "", onHAT(newEPD13in3)},
+	{"epd_13_in_3_colour", "Waveshare 13.3″ (B)", 13.3, bwr, 960, 680, "", onHAT(newEPD13in3Colour)},
 	{"image_file", "No display (PNG, 7.5″ size)", 7.5, bwr, 800, 480, hintFile, toFiles{}},
 	{"image_file_12_in_48", "No display (PNG, 12.48″ size)", 12.48, bwr, w12, h12, hintFile, toFiles{}},
 }
@@ -131,13 +131,18 @@ type Panel struct {
 	Hint   string  `json:"hint,omitempty"`
 }
 
+// noPanel is the group of the models that write files.
+const noPanel = "Without a display"
+
 var inkWords = map[string]string{bw: "black, white", bwr: "black, white, red", gray16: "16 greys"}
 
 func (m model) panel() Panel {
 	p := Panel{Model: m.code, Name: m.name, Inches: m.inches, Inks: m.inks, W: m.w, H: m.h, Hint: m.hint}
-	if _, noPanel := m.driver.(toFiles); !noPanel {
-		p.Name += " · " + inkWords[m.inks]
+	if _, ok := m.driver.(toFiles); ok {
+		p.Group = noPanel
+		return p
 	}
+	p.Name += " · " + inkWords[m.inks]
 	switch {
 	case m.inches < 5:
 		p.Group = "4″"
@@ -162,14 +167,11 @@ func Find(code string) (Panel, bool) {
 	return m.panel(), true
 }
 
-// Panels lists every supported model, smallest first.
+// Panels lists every supported model in the order of the table.
 func Panels() []Panel {
 	out := make([]Panel, len(models))
 	for i, m := range models {
 		out[i] = m.panel()
 	}
-	slices.SortFunc(out, func(a, b Panel) int {
-		return cmp.Or(cmp.Compare(a.Inches, b.Inches), cmp.Compare(a.Name, b.Name))
-	})
 	return out
 }
