@@ -166,6 +166,31 @@ func TestParseUpstreamKeys(t *testing.T) {
 	}
 }
 
+// A key the web UI left empty keeps its default; a wrong value says which key it is.
+func TestEmptyAndWrongLookKeys(t *testing.T) {
+	parse := func(raw string) (look, error) {
+		var r rawLook
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.parse(true)
+	}
+	for _, raw := range []string{`{}`, `{"dither":"","max_width_percent":"","max_height_percent":" "}`, `{"dither":null,"max_width_percent":null}`} {
+		if l, err := parse(raw); err != nil || !l.dither || l.maxW != 100 || l.maxH != 100 {
+			t.Errorf("%s: %+v, %v, want the defaults", raw, l, err)
+		}
+	}
+	for raw, want := range map[string]string{
+		`{"dither":"maybe"}`:           `dither: not a boolean: "maybe"`,
+		`{"max_width_percent":"lots"}`: "max_width_percent must be a number between 1 and 100",
+		`{"max_height_percent":101}`:   "max_height_percent must be between 1 and 100",
+	} {
+		if _, err := parse(raw); err == nil || err.Error() != want || problem.Classify(err) != problem.BadSetting {
+			t.Errorf("%s: %v (kind %v), want %q as a bad setting", raw, err, problem.Classify(err), want)
+		}
+	}
+}
+
 func TestServerURL(t *testing.T) {
 	got := serverURL("https://s/panel/calendar/{model}?width={width}&height={height}&x={{y}}", 904, 600)
 	if got != "https://s/panel/calendar/{model}?width=904&height=600&x={y}" {
