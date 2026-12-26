@@ -140,7 +140,8 @@ You need a Raspberry Pi with a supported panel, optionally a PiSugar 2/3 for bat
    It downloads the binary for your Pi, enables SPI, installs the service, stops an old Python Inkycal,
    renders a test image and starts. With a PiSugar it is detected automatically (force it with
    `sudo sh -s -- --pisugar`); then it also installs `pisugar-server` and `pisugar-poweroff` and switches
-   on battery mode.
+   on battery mode, unless your `settings.json` already says whether to (`--pisugar` and `--no-pisugar`
+   overrule it).
 4. **Battery mode only:** the installer leaves a safety file so the Pi stays on while you check the panel.
    When everything looks right: `sudo rm /boot/firmware/inkycal-maintenance`.
 

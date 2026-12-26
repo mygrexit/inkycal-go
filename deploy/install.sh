@@ -5,7 +5,8 @@
 #
 # Options (append after "sh -s --"):
 #   --pisugar      install pisugar-server + pisugar-poweroff and switch on battery mode
-#   --no-pisugar   skip PiSugar even if one is detected
+#   --no-pisugar   skip PiSugar even if one is detected, battery mode off
+#                  (without either, battery mode stays as settings.json has it)
 #   --binary PATH  use a local inkycal binary instead of downloading the release
 #   --dev          install the development build (pre-release "dev-build"); run again
 #                  without --dev to go back to the latest stable release
@@ -21,12 +22,13 @@ REPO=mygrexit/inkycal-go
 PISUGAR_VERSION=2.3.5
 
 pisugar=auto
+asked="" # 1 = battery mode as the options say, whatever settings.json has
 binary=""
 channel=stable
 while [ $# -gt 0 ]; do
 	case "$1" in
-	--pisugar) pisugar=yes ;;
-	--no-pisugar) pisugar=no ;;
+	--pisugar) pisugar=yes; asked=1 ;;
+	--no-pisugar) pisugar=no; asked=1 ;;
 	--binary) binary="$2"; shift ;;
 	--dev) channel=dev ;;
 	*) echo "unknown option: $1" >&2; exit 2 ;;
@@ -154,23 +156,32 @@ if [ "$pisugar" = yes ]; then
 	if pisugar_install; then
 		battery=1
 	else
-		echo "WARNING: PiSugar install failed, staying in always-on mode"
+		asked=""
+		echo "WARNING: PiSugar install failed, battery mode stays as it was"
 	fi
 fi
 
 cp -n "$SETTINGS" "$SETTINGS.before-inkycal-go" 2>/dev/null || true
-python3 - "$SETTINGS" "$battery" <<'EOF'
+# prints 1 when the settings that come out of it are battery mode
+battery=$(python3 - "$SETTINGS" "$battery" "$asked" <<'EOF'
 import json, sys
-p, battery = sys.argv[1], sys.argv[2] == "1"
+p, battery, asked = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1"
 with open(p, encoding="utf-8-sig") as f:
     d = json.load(f)
 d.setdefault("image_hash", True)
-d["use_pi_sugar"] = battery
-d["shutdown_after_run"] = battery
+keys = ("use_pi_sugar", "shutdown_after_run")
+for key in keys:
+    if asked or d.get(key) is None:
+        d[key] = battery
 with open(p, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=4, ensure_ascii=False)
     f.write("\n")
+print(int(all(str(d[key]).lower() == "true" for key in keys)))
 EOF
+)
+if [ "$pisugar" = yes ] && [ "$battery" = 0 ]; then
+	echo "NOTE: battery mode is off in $SETTINGS. To switch it on, run this again with --pisugar."
+fi
 
 # Service
 cat > /etc/systemd/system/inkycal-go.service <<'EOF'
