@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 
+	"inkycal/internal/atomicfile"
+
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
 )
@@ -79,7 +81,7 @@ func (s *Server) putFont(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// fonts are not secret
-	if err := replaceFile(filepath.Join(s.fontDir(), name), ".upload-*", data, 0o644); err != nil {
+	if err := atomicfile.Write(filepath.Join(s.fontDir(), name), data, 0o644, true); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

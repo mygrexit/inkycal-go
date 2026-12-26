@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"inkycal/internal/app"
+	"inkycal/internal/atomicfile"
 	"inkycal/internal/config"
 	"inkycal/internal/epd"
 	"inkycal/internal/fetch"
@@ -261,56 +262,30 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	pretty.WriteByte('\n')
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
-	if err := writeAtomic(s.cfg.SettingsPath, pretty.Bytes()); err != nil {
+	if err := saveFile(s.cfg.SettingsPath, pretty.Bytes()); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, map[string]string{"saved": s.cfg.SettingsPath})
 }
 
-// writeAtomic keeps the previous file as .bak and replaces it via rename. settings.json
-// holds API keys: the file keeps its mode, a new one (and every backup) is owner-only.
-// A link stays one: the file it points to is replaced, as that is what the panel reads.
-func writeAtomic(path string, data []byte) error {
+// saveFile replaces settings.json and keeps the previous one as .bak. It holds API keys:
+// the file keeps its mode, a new one (and every backup) is owner-only. A link stays one:
+// the file it points to is replaced, as that is what the panel reads.
+func saveFile(path string, data []byte) error {
 	mode := os.FileMode(0o600)
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()
 	}
 	if old, err := os.ReadFile(path); err == nil {
-		os.Remove(path + ".bak") // WriteFile keeps the mode of an existing file
-		if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
+		if err := atomicfile.Write(path+".bak", old, 0o600, false); err != nil {
 			return err
 		}
 	}
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
 	}
-	return replaceFile(path, ".settings-*.json", data, mode)
-}
-
-// replaceFile writes data to a temporary file (named by pattern) next to path and
-// renames it over path, so nobody ever reads a half-written file.
-func replaceFile(path, pattern string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(path, data, mode, true)
 }
 
 // The colour layer as the panels show it (sampled from photos, not screen red).

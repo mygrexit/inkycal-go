@@ -20,6 +20,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"inkycal/internal/atomicfile"
 )
 
 const maxBody = 20 << 20 // 20 MiB, big calendars included
@@ -239,19 +241,9 @@ func (c *Client) store(key string, body []byte) {
 		slog.Warn("cache dir", "err", err)
 		return
 	}
-	tmp, err := os.CreateTemp(c.CacheDir, ".tmp-*")
-	if err != nil {
+	// no fsync: a wake does not wait for a copy that the next one fetches again
+	if err := atomicfile.Write(filepath.Join(c.CacheDir, key), body, 0o600, false); err != nil {
 		slog.Warn("cache write", "err", err)
-		return
-	}
-	_, werr := tmp.Write(body)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		os.Remove(tmp.Name())
-		return
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(c.CacheDir, key)); err != nil {
-		os.Remove(tmp.Name())
 	}
 }
 

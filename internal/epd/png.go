@@ -1,14 +1,14 @@
 package epd
 
 import (
-	"cmp"
+	"bytes"
 	"image"
 	"image/color"
 	"image/png"
 	"log/slog"
-	"os"
 	"path/filepath"
 
+	"inkycal/internal/atomicfile"
 	"inkycal/internal/render"
 )
 
@@ -103,19 +103,11 @@ func portraitImage(f render.Frame) *image.NRGBA {
 }
 
 // writePNG replaces the file at path in one step, so a viewer never sees half a picture.
+// Everybody may read it: the service runs as root, the pictures are for the user.
 func writePNG(path string, img image.Image) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".image-*.png")
-	if err != nil {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	// CreateTemp's files are for their owner only, which is root on the device.
-	if err := cmp.Or(tmp.Chmod(0o644), png.Encode(tmp, img)); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(path, buf.Bytes(), 0o644, false)
 }
