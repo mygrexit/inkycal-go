@@ -38,6 +38,33 @@ func TestNextWakeAcrossDST(t *testing.T) {
 	}
 }
 
+// In autumn one hour comes twice, and the slots of both count. time.Date takes such a time
+// as the second one in Berlin and as the first one in New York.
+func TestNextWakeInTheHourThatComesTwice(t *testing.T) {
+	for _, c := range []struct {
+		zone     string
+		back     time.Time // when the clocks go back
+		interval int
+	}{
+		{"Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 15},
+		{"Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 60},
+		{"America/New_York", time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC), 15},
+		{"America/New_York", time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC), 60},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		interval := time.Duration(c.interval) * time.Minute
+		for now := c.back.Add(-2 * time.Hour); now.Before(c.back.Add(2 * time.Hour)); now = now.Add(interval) {
+			got := NextWake(now.In(loc), c.interval, 90*time.Second)
+			if d := got.Sub(now); d != interval || got.Location() != loc {
+				t.Errorf("every %d min, at %s: sleeps %s until %s", c.interval, now.In(loc), d, got)
+			}
+		}
+	}
+}
+
 func TestCalibrationDue(t *testing.T) {
 	hours := []int{0, 12}
 	if !CalibrationDue(at(12, 5, 0), hours, time.Time{}) {

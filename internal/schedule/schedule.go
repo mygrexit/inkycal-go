@@ -15,13 +15,18 @@ func NextWake(now time.Time, intervalMin int, minSleep time.Duration) time.Time 
 	if intervalMin <= 0 {
 		intervalMin = 60
 	}
+	loc := now.Location()
+	if intervalMin <= 60 { // stay on the present clock: in the hour that comes twice, a slot is skipped otherwise
+		_, offset := now.Zone()
+		loc = time.FixedZone("", offset)
+	}
 	y, m, d := now.Date()
 	since := now.Hour()*60 + now.Minute()
 	slot := (since/intervalMin + 1) * intervalMin
 	for {
-		wake := time.Date(y, m, d, 0, slot, 0, 0, now.Location())
+		wake := time.Date(y, m, d, 0, slot, 0, 0, loc)
 		if wake.Sub(now) >= minSleep {
-			return wake
+			return wake.In(now.Location())
 		}
 		slot += intervalMin
 	}
