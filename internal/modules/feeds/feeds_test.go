@@ -150,6 +150,21 @@ func TestLayout(t *testing.T) {
 	}
 }
 
+// On a tile with room for one headline, the headline says more than "+ 5 more".
+func TestSmallTileShowsAHeadline(t *testing.T) {
+	picture := func(h int, title string) string {
+		c := render.NewCanvas(300, h, render.FontDefault, 14)
+		draw(c, slices.Insert(slices.Repeat([]item{{Title: "B", Summary: "b"}}, 5), 0, item{Title: title, Summary: "Kurz"}), 14, "en")
+		return string(c.Black.Pix)
+	}
+	for _, h := range []int{40, 50, 60} {
+		long := "Bahnstreik ab Donnerstag: Was Pendler jetzt wissen "
+		if picture(h, long+"müssen") == picture(h, long+"sollten") {
+			t.Errorf("300x%d: the headline is not shown", h)
+		}
+	}
+}
+
 func TestArrange(t *testing.T) {
 	common := modulestest.Common(t, `{"size":[480,120],"padding_x":10,"padding_y":10,"fontsize":14}`)
 	in := []item{{Title: "1"}, {Title: "2"}, {Title: "3"}, {Title: "4"}, {Title: "5"}, {Title: "6"}}

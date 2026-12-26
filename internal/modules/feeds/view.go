@@ -97,8 +97,12 @@ func draw(c *render.Canvas, items []item, body int, lang string) {
 		return
 	}
 	blocks, used := layout(c, items, m, c.H)
+	rest := 0
 	if used < len(items) {
-		blocks, used = layout(c, items, m, c.H-m.step)
+		// Keep a line for "+ n more", unless that would leave no headline at all.
+		if fewer, n := layout(c, items, m, c.H-m.step); len(fewer) > 0 || len(blocks) == 0 {
+			blocks, rest = fewer, len(items)-n
+		}
 	}
 	for _, b := range blocks {
 		y := b.Y
@@ -114,8 +118,7 @@ func draw(c *render.Canvas, items []item, body int, lang string) {
 			y += m.step
 		}
 	}
-	rest := len(items) - used
-	if rest <= 0 {
+	if rest == 0 {
 		return
 	}
 	more := i18n.T(lang, "more", rest)
