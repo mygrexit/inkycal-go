@@ -112,7 +112,7 @@ func fetchEntries(ctx context.Context, fc *fetch.Client, urls []string) ([]item,
 		}
 		feed, err := parser.Parse(bytes.NewReader(res.Body))
 		if err != nil {
-			errs = append(errs, fmt.Errorf("parse %s: %w", u, err))
+			errs = append(errs, fmt.Errorf("parse %s: %w", fetch.Redact(u), err))
 			continue
 		}
 		ok++

@@ -19,6 +19,7 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 const testRSS = `<?xml version="1.0" encoding="UTF-8"?>
@@ -226,5 +227,15 @@ func TestEntryTagSpacing(t *testing.T) {
 		if got := entry("t", in, "").Summary; got != want {
 			t.Errorf("%q → %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A feed's address can carry a token; an answer that is no feed must not put it in the log.
+func TestUnreadableFeedKeepsItsAddressSecret(t *testing.T) {
+	srv := httptest.NewServer(testkit.Answer("<html><body>Please log in</body></html>"))
+	defer srv.Close()
+	_, _, err := fetchEntries(context.Background(), fetch.New(""), []string{srv.URL + "/rss?token=SECRET"})
+	if err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("err = %v, want one without the token", err)
 	}
 }
