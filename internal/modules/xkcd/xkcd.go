@@ -24,10 +24,8 @@ import (
 	"inkycal/internal/render"
 )
 
-// baseURL is the JSON API; tests point it at an httptest server.
-var baseURL = "https://xkcd.com"
-
 const (
+	baseURL = "https://xkcd.com" // the JSON API
 	// maxAttempts bounds the comics tried in random mode (missing image, filter).
 	maxAttempts = 4
 	// filterRatio: with "filter", a random comic is skipped when it is more than this
@@ -138,7 +136,7 @@ func getComic(ctx context.Context, f *fetch.Client, num int) (comic, bool, error
 
 // retinaURL is the double-resolution variant xkcd publishes for most newer comics.
 func retinaURL(img string) string {
-	if !strings.HasPrefix(img, "https://imgs.xkcd.com/") && !strings.HasPrefix(img, baseURL) {
+	if !strings.HasPrefix(img, "https://imgs.xkcd.com/") {
 		return ""
 	}
 	if s, ok := strings.CutSuffix(img, ".png"); ok && !strings.HasSuffix(s, "_2x") {

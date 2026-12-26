@@ -1,10 +1,8 @@
 package xkcd
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules/modulestest"
 )
 
@@ -24,10 +23,9 @@ func TestPreview(t *testing.T) {
 		t.Skip("INKYCAL_PREVIEW_DIR and INKYCAL_XKCD_SAMPLES not set")
 	}
 	latest := 3310
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if dir, file := path.Split(r.URL.Path); dir == "/comics/" {
-			http.ServeFile(w, r, filepath.Join(samples, "comics", filepath.Base(file)))
+			http.ServeFile(w, r, filepath.Join(samples, "comics", file))
 			return
 		}
 		n := latest
@@ -37,20 +35,8 @@ func TestPreview(t *testing.T) {
 				return
 			}
 		}
-		data, err := os.ReadFile(filepath.Join(samples, strconv.Itoa(n)+".json"))
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		var c map[string]any
-		json.Unmarshal(data, &c)
-		c["img"] = srv.URL + "/comics/" + path.Base(c["img"].(string))
-		json.NewEncoder(w).Encode(c)
+		http.ServeFile(w, r, filepath.Join(samples, strconv.Itoa(n)+".json"))
 	}))
-	defer srv.Close()
-	old := baseURL
-	baseURL = srv.URL
-	defer func() { baseURL = old }()
 
 	now := time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)
 	for _, p := range []struct {
@@ -68,7 +54,7 @@ func TestPreview(t *testing.T) {
 		{"tall-first-jpeg", `[904,600]`, 1, "no"},
 	} {
 		latest = p.num
-		c, _ := generate(t, `{"size":`+p.size+`,"fontsize":18,"language":"de"}`, `{"mode":"latest","palette":"bwr","alt":"`+p.alt+`"}`, now)
+		c, _ := generate(t, f, `{"size":`+p.size+`,"fontsize":18,"language":"de"}`, `{"mode":"latest","palette":"bwr","alt":"`+p.alt+`"}`, now)
 		modulestest.SavePNG(t, p.name, c)
 	}
 }
