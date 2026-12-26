@@ -1,14 +1,13 @@
 package calendar
 
 import (
-	"math"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
 	"inkycal/internal/i18n"
 	"inkycal/internal/ical"
+	"inkycal/internal/modules"
 	"inkycal/internal/timefmt"
 )
 
@@ -68,30 +67,23 @@ func calendarNames(srcs []int, labels []string, lang string) string {
 	return strings.Join(names, "+")
 }
 
-func dateOnly(t time.Time) time.Time { return timefmt.Day(t, 0) }
-
-// eventDays returns the sorted day numbers of (year, month) touched by an event.
+// eventDays returns the days of (year, month) touched by an event.
 // End is exclusive (an all-day event ending at the next midnight marks one day)
 // and only days of the shown month count — Python marked both wrongly.
-func eventDays(events []ical.Event, year int, month time.Month, loc *time.Location) []int {
-	seen := map[int]bool{}
+func eventDays(events []ical.Event, year int, month time.Month, loc *time.Location) map[int]bool {
+	days := map[int]bool{}
 	for _, e := range events {
 		start := e.Start.In(loc)
 		last := start
 		if e.End.After(e.Start) {
 			last = e.End.In(loc).Add(-time.Nanosecond)
 		}
-		for d := dateOnly(start); !d.After(dateOnly(last)); d = timefmt.Day(d, 1) {
+		for d := timefmt.Day(start, 0); !d.After(last); d = timefmt.Day(d, 1) {
 			if d.Year() == year && d.Month() == month {
-				seen[d.Day()] = true
+				days[d.Day()] = true
 			}
 		}
 	}
-	days := make([]int, 0, len(seen))
-	for d := range seen {
-		days = append(days, d)
-	}
-	sort.Ints(days)
 	return days
 }
 
@@ -103,31 +95,16 @@ func dateFormat(base string, weekdayPrefix bool) string {
 	return base
 }
 
-// spanDays counts the calendar days an event covers: all-day ends are exclusive,
-// timed events count both the first and the last day.
-func spanDays(e ical.Event, loc *time.Location) int {
-	end := e.End
-	if !e.AllDay && e.End.After(e.Start) {
-		end = end.Add(-time.Nanosecond) // ending at midnight does not touch the next day
-	}
-	first, last := dateOnly(e.Start.In(loc)), dateOnly(end.In(loc))
-	days := int(math.Round(last.Sub(first).Hours() / 24))
-	if !e.AllDay {
-		days++
-	}
-	return days
-}
-
 // clockRange is "10:00–11:00"; a timed event reaching beyond the day it is listed
 // under names the other day: "Fri 08:00–12:00" (still running), "10:00–Sun 18:00".
 func clockRange(e ical.Event, shown time.Time, timeFmt, lang string) string {
 	loc := shown.Location()
 	at := func(t time.Time) string {
 		s := timefmt.Format(t, timeFmt, lang)
-		switch days := dateOnly(t).Sub(dateOnly(shown)).Hours() / 24; {
-		case math.Abs(days) < 0.5:
+		switch days := modules.DayNumber(t) - modules.DayNumber(shown); {
+		case days == 0:
 			return s
-		case math.Abs(days) < 6.5:
+		case -7 < days && days < 7:
 			return timefmt.Format(t, "ddd", lang) + " " + s
 		case i18n.German(lang):
 			return timefmt.Format(t, "D. MMM", lang) + " " + s
@@ -139,7 +116,7 @@ func clockRange(e ical.Event, shown time.Time, timeFmt, lang string) string {
 		return at(start)
 	}
 	end := e.End.In(loc)
-	if dateOnly(end.Add(-time.Nanosecond)).Equal(dateOnly(shown)) { // ends at midnight after the listed day
+	if modules.DayNumber(end.Add(-time.Nanosecond)) == modules.DayNumber(shown) { // ends at midnight after the listed day
 		return at(start) + "–" + timefmt.Format(end, timeFmt, lang)
 	}
 	return at(start) + "–" + at(end)
@@ -150,7 +127,7 @@ func clockRange(e ical.Event, shown time.Time, timeFmt, lang string) string {
 func buildEventRows(events []labeledEvent, now time.Time, dateFmt, timeFmt, lang string) []eventRow {
 	loc := now.Location()
 	horizon := now.AddDate(0, 0, 28)
-	todayStart := dateOnly(now)
+	todayStart := timefmt.Day(now, 0)
 	tomorrow := timefmt.Day(now, 1)
 	var upcoming []labeledEvent
 	for _, e := range events {
@@ -158,12 +135,12 @@ func buildEventRows(events []labeledEvent, now time.Time, dateFmt, timeFmt, lang
 			upcoming = append(upcoming, e)
 		}
 	}
-	sort.SliceStable(upcoming, func(i, j int) bool { return upcoming[i].Start.Before(upcoming[j].Start) })
+	slices.SortStableFunc(upcoming, func(a, b labeledEvent) int { return a.Start.Compare(b.Start) })
 	rows := make([]eventRow, 0, len(upcoming))
 	for _, e := range upcoming {
 		start := e.Start.In(loc)
 		title := e.Title
-		if days := spanDays(e.Event, loc); days > 1 && e.AllDay {
+		if days := modules.DayNumber(e.End.In(loc)) - modules.DayNumber(start); e.AllDay && days > 1 {
 			title += " " + i18n.T(lang, "span_days", days)
 		}
 		// An event that started on an earlier day and is still running belongs to today.
@@ -171,11 +148,10 @@ func buildEventRows(events []labeledEvent, now time.Time, dateFmt, timeFmt, lang
 		if start.Before(todayStart) {
 			shown = todayStart
 		}
-		clock := clockRange(e.Event, shown, timeFmt, lang)
 		rows = append(rows, eventRow{
-			Day:    dateOnly(shown),
+			Day:    timefmt.Day(shown, 0),
 			Date:   timefmt.Format(shown, dateFmt, lang),
-			Time:   clock,
+			Time:   clockRange(e.Event, shown, timeFmt, lang),
 			Title:  title,
 			Label:  e.Label,
 			AllDay: e.AllDay,

@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"inkycal/internal/ical"
 	"inkycal/internal/testkit"
+	"inkycal/internal/timefmt"
 )
 
 func TestEventDays(t *testing.T) {
@@ -23,7 +25,7 @@ func TestEventDays(t *testing.T) {
 		{Title: "november", Start: d(11, 3, 10), End: d(11, 3, 11)},
 		{Title: "over midnight", Start: d(10, 20, 22), End: d(10, 21, 2)},
 	}
-	got := eventDays(events, 2026, time.October, loc)
+	got := slices.Sorted(maps.Keys(eventDays(events, 2026, time.October, loc)))
 	want := []int{1, 2, 5, 7, 20, 21}
 	if !slices.Equal(got, want) {
 		t.Errorf("eventDays = %v, want %v", got, want)
@@ -161,7 +163,7 @@ func TestReviewFixes(t *testing.T) {
 	if r := byTitle["Party"]; r.Title != "Party" {
 		t.Errorf("event ending at midnight: %q, want no day count", r.Title)
 	}
-	if r := byTitle["Messe"]; !r.Day.Equal(dateOnly(now)) || !r.Today {
+	if r := byTitle["Messe"]; !r.Day.Equal(timefmt.Day(now, 0)) || !r.Today {
 		t.Errorf("running event grouped under %v (today=%v), want today", r.Day, r.Today)
 	}
 	if r := byTitle["Erinnerung"]; r.Time != "09:00" {
@@ -209,7 +211,8 @@ func TestDaysAcrossADayWithoutMidnight(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := func(day, hour int) time.Time { return time.Date(2026, 9, day, hour, 0, 0, 0, loc) }
-	if got := eventDays([]ical.Event{{Start: at(4, 10), End: at(8, 12)}}, 2026, time.September, loc); !slices.Equal(got, []int{4, 5, 6, 7, 8}) {
+	days := eventDays([]ical.Event{{Start: at(4, 10), End: at(8, 12)}}, 2026, time.September, loc)
+	if got := slices.Sorted(maps.Keys(days)); !slices.Equal(got, []int{4, 5, 6, 7, 8}) {
 		t.Errorf("an event from the 4th to the 8th marks %v", got)
 	}
 	if got := weekStartDate(at(9, 9), time.Sunday); got.Day() != 6 {
