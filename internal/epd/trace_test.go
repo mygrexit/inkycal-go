@@ -102,7 +102,7 @@ func patternFrame(w, h int) render.Frame {
 // traced lists the single-controller drivers checked against upstream traces;
 // driver test files add theirs in init(). Golden files: tools/epdtrace/regen.sh.
 var traced = map[string]func(Bus, func(time.Duration)) Display{
-	"epd_7_in_5_v2_colour": func(b Bus, s func(time.Duration)) Display { return NewEPD7in5bV2(b, s) },
+	"epd_7_in_5_v2_colour": NewEPD7in5V2Colour,
 }
 
 func TestDriversMatchUpstreamTraces(t *testing.T) {

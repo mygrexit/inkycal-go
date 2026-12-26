@@ -61,7 +61,7 @@ func noSleep(time.Duration) {}
 
 func TestShowSequence(t *testing.T) {
 	bus := &fakeBus{busyPolls: 3}
-	d := NewEPD7in5bV2(bus, noSleep)
+	d := NewEPD7in5V2Colour(bus, noSleep)
 	c := render.NewCanvas(480, 800, render.FontDefault, 14)
 	c.FillCircle(240, 400, 50, render.InkColour)
 	f, err := render.Pack(c, 800, 480, 0)
@@ -82,7 +82,7 @@ func TestShowSequence(t *testing.T) {
 }
 
 func TestShowRejectsWrongFrame(t *testing.T) {
-	d := NewEPD7in5bV2(&fakeBus{}, noSleep)
+	d := NewEPD7in5V2Colour(&fakeBus{}, noSleep)
 	if err := d.Show(render.Frame{W: 10, H: 10}); err == nil {
 		t.Fatal("expected error")
 	}
@@ -90,8 +90,8 @@ func TestShowRejectsWrongFrame(t *testing.T) {
 
 func TestBusyTimeoutClosesBus(t *testing.T) {
 	bus := &fakeBus{alwaysBusy: true}
-	d := NewEPD7in5bV2(bus, noSleep)
-	d.BusyTimeout = 50 * time.Millisecond
+	d := NewEPD7in5V2Colour(bus, noSleep)
+	d.(*panel).BusyTimeout = 50 * time.Millisecond
 	f := render.Frame{W: 800, H: 480, Black: make([]byte, 48000), Red: make([]byte, 48000)}
 	if err := d.Show(f); err == nil {
 		t.Fatal("expected busy timeout")
@@ -103,7 +103,7 @@ func TestBusyTimeoutClosesBus(t *testing.T) {
 
 func TestClearCycles(t *testing.T) {
 	bus := &fakeBus{}
-	d := NewEPD7in5bV2(bus, noSleep)
+	d := NewEPD7in5V2Colour(bus, noSleep)
 	if err := d.Clear(2); err != nil {
 		t.Fatal(err)
 	}

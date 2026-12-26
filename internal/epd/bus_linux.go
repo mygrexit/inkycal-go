@@ -154,11 +154,7 @@ func Open(model string) (Display, error) {
 	}
 	switch model {
 	case "epd_7_in_5_v2_colour":
-		bus, err := newLinuxBus()
-		if err != nil {
-			return nil, err
-		}
-		return NewEPD7in5bV2(bus, time.Sleep), nil
+		return openSingle(NewEPD7in5V2Colour)()
 	case "epd_12_in_48_colour_V2":
 		bus, err := newLinuxBus12()
 		if err != nil {
