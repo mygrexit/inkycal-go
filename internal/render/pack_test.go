@@ -75,48 +75,6 @@ func TestPreviewColours(t *testing.T) {
 	}
 }
 
-func TestAssembleStacksAndCentres(t *testing.T) {
-	top := NewCanvas(80, 20, FontDefault, 14)
-	top.FillCircle(40, 10, 3, InkBlack)
-	bottom := NewCanvas(80, 20, FontDefault, 14)
-	bottom.FillCircle(40, 10, 3, InkColour)
-	out := Assemble(100, 200, []Part{{Img: top, SectionW: 100, SectionH: 40}, {Img: bottom, SectionW: 100, SectionH: 40}}, Layout{})
-	if b, _ := out.InkAt(50, 20); !b { // x: (100-80)/2+40, y: (40-20)/2+10
-		t.Error("first module not centred in its section")
-	}
-	if _, col := out.InkAt(50, 60); !col { // y: 40 + 10 + 10
-		t.Error("second module not placed below the first")
-	}
-}
-
-func TestAssembleBorderAndInfo(t *testing.T) {
-	m := NewCanvas(100, 50, FontDefault, 14)
-	out := Assemble(100, 120, []Part{{Img: m, SectionW: 100, SectionH: 50}}, Layout{Border: true, Info: "Battery: 80%", InfoHeight: 30})
-	if b, _ := out.InkAt(50, 1); !b {
-		t.Error("border missing")
-	}
-	if inkIn(out, 0, 90, 100, 120, false) == 0 {
-		t.Error("info text missing")
-	}
-	if inkIn(out, 0, 55, 100, 90, false) != 0 {
-		t.Error("unexpected ink between module and info")
-	}
-}
-
-func TestAssembleDividers(t *testing.T) {
-	a, b := NewCanvas(80, 20, FontDefault, 14), NewCanvas(80, 20, FontDefault, 14)
-	out := Assemble(100, 80, []Part{{Img: a, SectionW: 100, SectionH: 40}, {Img: b, SectionW: 100, SectionH: 40}}, Layout{Dividers: true})
-	if bl, _ := out.InkAt(50, 40); !bl {
-		t.Error("no divider at the section boundary")
-	}
-	if bl, _ := out.InkAt(5, 40); bl {
-		t.Error("divider wider than the module")
-	}
-	if inkIn(out, 0, 0, 100, 39, false) != 0 {
-		t.Error("divider above the first section")
-	}
-}
-
 func BenchmarkPack(b *testing.B) {
 	c := NewCanvas(984, 1304, FontDefault, 20)
 	c.Text(40, 200, "Benchmark", Style{Font: FontDisplay, Size: 120}, InkColour)

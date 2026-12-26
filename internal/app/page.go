@@ -15,7 +15,7 @@ type tile struct {
 	name   string
 	config json.RawMessage
 	common config.Common // sized to its section
-	rect   layout.Rect   // grid: its section on the page
+	rect   layout.Rect   // its section on the page
 	grid   bool
 	placed bool // false: unplaced on a grid, only reported
 	theme  *render.Theme
@@ -23,15 +23,17 @@ type tile struct {
 	err    error // why it cannot run, with its name
 }
 
-// resolveTiles places and styles every tile on a w×h page area (without the info line).
-// It is lenient like config.Tiles: a tile that cannot run gets err and the others still
-// resolve; the error is for a page-wide problem only. grid tells which layout the page has.
-func resolveTiles(s *config.Settings, w, h int) (tiles []tile, grid bool, err error) {
+// resolveTiles places and styles every tile on a w×h page area (without the info line):
+// in its cells on a grid, else stacked from the top. It is lenient like config.Tiles: a
+// tile that cannot run gets err and the others still resolve; the error is for a page-wide
+// problem only.
+func resolveTiles(s *config.Settings, w, h int) ([]tile, error) {
 	g, specs, err := s.Tiles()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	tiles = make([]tile, len(specs))
+	tiles := make([]tile, len(specs))
+	bottom := 0 // of the stack so far
 	for i, sp := range specs {
 		t := &tiles[i]
 		t.name, t.config, t.common, t.grid = sp.Name, sp.Config, sp.Common, g != nil
@@ -48,12 +50,15 @@ func resolveTiles(s *config.Settings, w, h int) (tiles []tile, grid bool, err er
 				t.common, err = t.common.WithSize(t.rect.W, t.rect.H)
 			}
 			t.common.Size = [2]int{t.rect.W, t.rect.H} // keep the section even when the config failed
+		} else {
+			t.rect = layout.Rect{Y: bottom, W: t.common.Size[0], H: t.common.Size[1]}
+			bottom += t.rect.H
 		}
 		if err != nil {
 			t.err = fmt.Errorf("%s: %w", t.name, err)
 		}
 	}
-	return tiles, g != nil, nil
+	return tiles, nil
 }
 
 // canvas is a blank canvas for the tile in its look: the module's inner area, or for a

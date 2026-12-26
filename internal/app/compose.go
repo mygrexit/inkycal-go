@@ -27,7 +27,7 @@ type ModuleStatus struct {
 
 // Composed is the laid-out page before it is packed for the panel.
 type Composed struct {
-	Canvas  *render.Canvas
+	Canvas  *render.Canvas // portrait: panel height × width
 	Modules []ModuleStatus
 	Took    time.Duration // modules only
 }
@@ -53,67 +53,60 @@ func (o *Options) composeOptions() ComposeOptions {
 	return c
 }
 
-// Compose runs the modules and lays out the page (portrait canvas: panel height × width),
-// including the info line.
+// Compose runs the modules and lays out the page, including the info line.
 func Compose(ctx context.Context, o ComposeOptions, now time.Time) (Composed, error) {
 	s := o.Settings
-	panelW, panelH := o.PanelW, o.PanelH
-	pageW, pageH := panelH, panelW // portrait page, as Assemble lays it out
+	w, h := o.PanelH, o.PanelW
 	infoHeight := 0
 	if s.InfoSection {
 		infoHeight = int(s.InfoSectionHeight)
 	}
-	tiles, grid, err := resolveTiles(s, pageW, pageH-infoHeight)
+	tiles, err := resolveTiles(s, w, h-infoHeight)
 	if err != nil {
 		return Composed{}, err
 	}
 	start := time.Now()
 	outcomes := runModules(ctx, o, now, tiles)
-	took := time.Since(start)
-	statuses := make([]ModuleStatus, len(outcomes))
-	parts := make([]render.Part, len(outcomes), max(len(outcomes), 1))
+	page := Composed{Took: time.Since(start), Modules: make([]ModuleStatus, len(tiles))}
+	parts := make([]render.Part, 0, max(len(tiles), 1))
 	for i, oc := range outcomes {
-		statuses[i] = ModuleStatus{Err: oc.err, Stale: oc.stale}
-		parts[i] = oc.part
-	}
-	var battery float64
-	hasBattery := false
-	if o.Battery != nil {
-		if b, err := o.Battery(ctx); err == nil {
-			battery, hasBattery = b, true
-		} else {
-			slog.Warn("battery level unavailable", "err", err)
+		page.Modules[i] = ModuleStatus{Err: oc.err, Stale: oc.stale}
+		if t := tiles[i]; t.placed {
+			parts = append(parts, render.Part{Img: oc.img, X: t.rect.X, Y: t.rect.Y, W: t.rect.W, H: t.rect.H, Inks: t.inks})
 		}
-	}
-	info := ""
-	if s.InfoSection {
-		info = infoText(now, bool(s.ImageHash), statuses, battery, hasBattery)
-	}
-	look := render.Layout{Border: bool(s.BorderAroundModules), Dividers: bool(s.Dividers), Info: info, InfoHeight: infoHeight}
-	if grid {
-		placed := make([]render.Placed, 0, len(outcomes))
-		for i, oc := range outcomes {
-			if t := tiles[i]; t.placed {
-				placed = append(placed, render.Placed{Img: oc.part.Img, X: t.rect.X, Y: t.rect.Y, W: t.rect.W, H: t.rect.H, Inks: oc.part.Inks})
-			}
-		}
-		if len(placed) == 0 && len(outcomes) > 0 { // every tile was left out: say so
-			c := render.NewCanvas(pageW-80, 120, render.FontDefault, 22)
-			drawHint(c, "settings.json: no tile fits the grid – fix it with the builder")
-			placed = append(placed, render.Placed{Img: c, X: 0, Y: 0, W: pageW, H: 120})
-		}
-		return Composed{Canvas: render.AssembleGrid(pageW, pageH, placed, look), Modules: statuses, Took: took}, nil
 	}
 	if len(parts) == 0 { // upstream shows a message instead of a blank panel
-		c := render.NewCanvas(panelH-80, 120, render.FontDefault, 22)
-		drawHint(c, "settings.json has no modules")
-		parts = append(parts, render.Part{Img: c, SectionW: panelH, SectionH: 120})
+		hint := "settings.json has no modules"
+		if len(tiles) > 0 {
+			hint = "settings.json: no tile fits the grid – fix it with the builder"
+		}
+		c := render.NewCanvas(w-80, 120, render.FontDefault, 22)
+		drawHint(c, hint)
+		parts = append(parts, render.Part{Img: c, W: w, H: 120})
 	}
-	return Composed{Canvas: render.Assemble(pageW, pageH, parts, look), Modules: statuses, Took: took}, nil
+	look := render.Layout{Border: bool(s.BorderAroundModules), Dividers: bool(s.Dividers), InfoHeight: infoHeight}
+	if s.InfoSection {
+		look.Info = infoText(now, bool(s.ImageHash), page.Modules, o.battery(ctx))
+	}
+	page.Canvas = render.Assemble(w, h, parts, look)
+	return page, nil
+}
+
+// battery is the charge level for the info line in percent, nil when there is none.
+func (o ComposeOptions) battery(ctx context.Context) *float64 {
+	if o.Battery == nil {
+		return nil
+	}
+	level, err := o.Battery(ctx)
+	if err != nil {
+		slog.Warn("battery level unavailable", "err", err)
+		return nil
+	}
+	return &level
 }
 
 type moduleOutcome struct {
-	part  render.Part
+	img   *render.Canvas
 	err   error
 	stale bool
 }
@@ -121,7 +114,7 @@ type moduleOutcome struct {
 // fail records a tile's error and writes the matching hint into its image.
 func (oc *moduleOutcome) fail(err error, t tile) {
 	oc.err = err
-	drawHint(oc.part.Img, errorHint(t.name, err, t.common.Language))
+	drawHint(oc.img, errorHint(t.name, err, t.common.Language))
 }
 
 // runModules runs the tiles' modules concurrently; a tile that cannot run shows its hint.
@@ -131,7 +124,7 @@ func runModules(ctx context.Context, o ComposeOptions, now time.Time, tiles []ti
 	out := make([]moduleOutcome, len(tiles))
 	var wg sync.WaitGroup
 	for i, t := range tiles {
-		out[i].part = render.Part{Img: t.canvas(), SectionW: t.common.Size[0], SectionH: t.common.Size[1]}
+		out[i].img = t.canvas()
 		if !t.placed {
 			out[i].err = t.err // no section: nothing to draw, only the error to report
 			continue
@@ -149,7 +142,7 @@ func runModules(ctx context.Context, o ComposeOptions, now time.Time, tiles []ti
 			defer func() {
 				if r := recover(); r != nil {
 					// The module may have panicked mid-drawing: hint on a fresh canvas.
-					out[i].part.Img = t.canvas()
+					out[i].img = t.canvas()
 					out[i].fail(fmt.Errorf("%s panicked: %v", t.name, r), t)
 				}
 			}()
@@ -164,7 +157,7 @@ func runModules(ctx context.Context, o ComposeOptions, now time.Time, tiles []ti
 				out[i].fail(fmt.Errorf("%s: %w", t.name, err), t)
 				return
 			}
-			out[i].part.Img = cv
+			out[i].img = cv
 			out[i].stale = env.Stale
 		})
 	}
@@ -172,36 +165,36 @@ func runModules(ctx context.Context, o ComposeOptions, now time.Time, tiles []ti
 	// Own colours are applied to the finished image, so modules need not know them.
 	for i, t := range tiles {
 		if t.inks != nil {
-			out[i].part.Img.Recolor(*t.inks)
-			out[i].part.Inks = t.inks
+			out[i].img.Recolor(*t.inks)
 		}
 	}
 	return out
 }
 
 // infoText reproduces Python's info line (timestamp only without image_hash, which would defeat the hash).
-func infoText(now time.Time, imageHash bool, mods []ModuleStatus, battery float64, hasBattery bool) string {
-	var b strings.Builder
+func infoText(now time.Time, imageHash bool, mods []ModuleStatus, battery *float64) string {
+	var parts []string
 	if !imageHash {
-		b.WriteString(timefmt.Format(now, "D MMM @ HH:mm", "en") + "  ")
+		parts = append(parts, timefmt.Format(now, "D MMM @ HH:mm", "en"))
 	}
 	for i, m := range mods {
 		switch {
 		case m.Err != nil:
-			fmt.Fprintf(&b, "im %d: X  ", i+1)
+			parts = append(parts, fmt.Sprintf("im %d: X", i+1))
 		case m.Stale:
-			fmt.Fprintf(&b, "im %d: cache  ", i+1)
+			parts = append(parts, fmt.Sprintf("im %d: cache", i+1))
 		}
 	}
-	if hasBattery {
+	if battery != nil {
+		level := *battery
 		if imageHash {
-			battery = math.Floor(battery/10) * 10 // every 1 % would change the hash and force a refresh
+			level = math.Floor(level/10) * 10 // every 1 % would change the hash and force a refresh
 		}
-		if battery < 20 {
-			fmt.Fprintf(&b, "Low battery! (%.0f%%) ", battery)
+		if level < 20 {
+			parts = append(parts, fmt.Sprintf("Low battery! (%.0f%%)", level))
 		} else {
-			fmt.Fprintf(&b, "Battery: %.0f%% ", battery)
+			parts = append(parts, fmt.Sprintf("Battery: %.0f%%", level))
 		}
 	}
-	return strings.TrimSpace(b.String())
+	return strings.Join(parts, "  ")
 }

@@ -307,11 +307,11 @@ func TestDisableCalibration(t *testing.T) {
 func TestInfoText(t *testing.T) {
 	now := time.Date(2026, 10, 10, 9, 5, 0, 0, time.UTC)
 	oc := []ModuleStatus{{}, {Err: errors.New("x")}, {Stale: true}}
-	got := infoText(now, false, oc, 15, true)
+	got := infoText(now, false, oc, new(15.0))
 	if got != "10 Oct @ 09:05  im 2: X  im 3: cache  Low battery! (15%)" {
 		t.Errorf("%q", got)
 	}
-	if got := infoText(now, true, nil, 80, true); got != "Battery: 80%" {
+	if got := infoText(now, true, nil, new(80.0)); got != "Battery: 80%" {
 		t.Errorf("%q", got)
 	}
 }
@@ -582,10 +582,10 @@ func (d clearHook) Clear(int) error { d.clearing(); return nil }
 
 func TestInfoTextRoundsBatteryWithImageHash(t *testing.T) {
 	now := time.Date(2026, 10, 10, 9, 5, 0, 0, time.UTC)
-	if got := infoText(now, true, nil, 87.4, true); got != "Battery: 80%" {
+	if got := infoText(now, true, nil, new(87.4)); got != "Battery: 80%" {
 		t.Errorf("image_hash on: %q", got)
 	}
-	if got := infoText(now, false, nil, 87.4, true); got != "10 Oct @ 09:05  Battery: 87%" {
+	if got := infoText(now, false, nil, new(87.4)); got != "10 Oct @ 09:05  Battery: 87%" {
 		t.Errorf("image_hash off: %q", got)
 	}
 }
@@ -624,7 +624,7 @@ func TestFailedModuleShowsHint(t *testing.T) {
 	o, _, _, _ := testOptions(t, "Dot", "Fail", "Missing", "Panic")
 	out := runModules(context.Background(), o.composeOptions(), o.Now(), pageTiles(t, o))
 	for i := 1; i < len(out); i++ {
-		img := out[i].part.Img
+		img := out[i].img
 		inked := false
 		for y := 0; y < img.H && !inked; y++ {
 			for x := 0; x < img.W; x++ {
@@ -847,7 +847,7 @@ func TestBrokenStyleIsNotApplied(t *testing.T) {
 // pageTiles resolves o's tiles on the test panel's page (480×760 below the info line).
 func pageTiles(t *testing.T, o *Options) []tile {
 	t.Helper()
-	tiles, _, err := resolveTiles(o.Settings, 480, 760)
+	tiles, err := resolveTiles(o.Settings, 480, 760)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +880,7 @@ func TestStackedBrokenTileShowsHint(t *testing.T) {
 	if out[0].err == nil {
 		t.Fatal("want the style error")
 	}
-	if b, _ := modulestestInk(out[0].part.Img); !b {
+	if b, _ := modulestestInk(out[0].img); !b {
 		t.Error("blank tile: want the hint")
 	}
 }
@@ -907,7 +907,7 @@ func TestStackedPaddingErrorShowsHint(t *testing.T) {
 	if problem.Classify(out[0].err) != problem.Padding {
 		t.Fatalf("err %v", out[0].err)
 	}
-	if b, _ := modulestestInk(out[0].part.Img); !b {
+	if b, _ := modulestestInk(out[0].img); !b {
 		t.Error("blank section: want the padding hint")
 	}
 }
