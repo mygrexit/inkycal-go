@@ -55,12 +55,16 @@ export function visible(field, values) {
   return !cond || cond.values.some(v => String(v) === String(values[cond.key]));
 }
 
-// missing lists the required, visible fields that have no value.
+// missing lists the required, visible fields that have no value. Without coordinates the
+// place counts as missing too: picking it fills them in, they are under "More options".
 export function missing(meta, values) {
-  return (meta.fields || [])
+  const keys = (meta.fields || [])
     .filter(f => f.required && visible(f, values))
     .filter(f => values[f.key] === undefined || values[f.key] === null || String(values[f.key]).trim() === "")
     .map(f => f.key);
+  const place = (meta.fields || []).find(f => f.kind === "place");
+  if (place && !keys.includes(place.key) && (keys.includes("latitude") || keys.includes("longitude"))) keys.unshift(place.key);
+  return keys;
 }
 
 // stripSecrets blanks API keys and tokens, e.g. before sharing a tile.

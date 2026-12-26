@@ -67,6 +67,16 @@ test("missing lists required visible fields without a value", () => {
   assert.deepEqual(missing(meta, { api_key: "k", location: "Berlin" }), []);
 });
 
+test("a weather tile without coordinates misses its place, whether that is required or not", () => {
+  const coordinates = ["latitude", "longitude"].map(key => ({ key, kind: "number", required: true, advanced: true }));
+  for (const required of [true, false]) {
+    const meta = { fields: [{ key: "location", kind: "place", required }, ...coordinates] };
+    assert.deepEqual(missing(meta, {}), ["location", "latitude", "longitude"]);
+    assert.deepEqual(missing(meta, { location: "Berlin" }), ["location", "latitude", "longitude"]);
+    assert.deepEqual(missing(meta, { location: "Berlin", latitude: 52.5, longitude: 13.4 }), []);
+  }
+});
+
 test("stripSecrets blanks secret fields only", () => {
   const meta = { fields: [{ key: "api_key", kind: "secret" }, { key: "location", kind: "text" }] };
   assert.deepEqual(stripSecrets(meta, { api_key: "k", location: "B", size: [1, 2] }), { api_key: "", location: "B", size: [1, 2] });
