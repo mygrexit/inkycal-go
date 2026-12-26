@@ -243,11 +243,9 @@ func parseEvents(r io.Reader, loc *time.Location) ([]*vevent, error) {
 		case "RRULE":
 			cur.rrule = p.value
 		case "RDATE", "EXDATE":
-			if p.params["VALUE"] == "PERIOD" {
-				continue
-			}
-			for _, v := range strings.Split(p.value, ",") {
-				t, _, err := parseTime(v, p.params, loc)
+			for v := range strings.SplitSeq(p.value, ",") {
+				start, _, _ := strings.Cut(v, "/") // a period
+				t, _, err := parseTime(start, p.params, loc)
 				if err != nil {
 					continue
 				}

@@ -156,6 +156,16 @@ func TestParseLineQuotesAndFolding(t *testing.T) {
 	}
 }
 
+// Extra dates may be written as periods; the start of each is the date.
+func TestExtraDatesAsPeriods(t *testing.T) {
+	events := "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261005T180000\nDURATION:PT1H\n" +
+		"RDATE;VALUE=PERIOD;TZID=Europe/Berlin:20261012T180000/PT1H,20261013T170000/20261013T180000\nSUMMARY:Training\nEND:VEVENT\n"
+	got := listed(t, events, time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t)), 7)
+	if want := "12 Oct 18:00 – 12 Oct 19:00 Training\n13 Oct 17:00 – 13 Oct 18:00 Training"; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestParseDuration(t *testing.T) {
 	for in, want := range map[string]time.Duration{
 		"PT1H30M": 90 * time.Minute, "P1D": 24 * time.Hour, "P1W": 7 * 24 * time.Hour,
