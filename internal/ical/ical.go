@@ -317,15 +317,21 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 	}
 	set := rrule.Set{}
 	if e.rrule != "" {
-		opt, err := rrule.StrToROptionInLocation(e.rrule, loc)
+		zone := loc
+		if e.allDay {
+			zone = time.UTC // UNTIL then has the date as written
+		}
+		opt, err := rrule.StrToROptionInLocation(e.rrule, zone)
 		if err != nil {
 			return nil, err
 		}
 		opt.Dtstart = clock(e.start)
-		if opt.Until.IsZero() {
-			opt.Until = to // rrule-go's own end is 292 years after DTSTART: too early for birthdays in 1604
+		switch until := opt.Until; {
+		case until.IsZero():
+			opt.Until = clock(to) // rrule-go's own end is 292 years after DTSTART: too early for birthdays in 1604
+		case !e.allDay || until.Equal(timefmt.Day(until.In(loc), 0)): // Exchange writes midnight here in UTC
+			opt.Until = clock(until)
 		}
-		opt.Until = clock(opt.Until)
 		r, err := rrule.NewRRule(*opt)
 		if err != nil {
 			return nil, err

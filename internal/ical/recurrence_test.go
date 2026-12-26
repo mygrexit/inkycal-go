@@ -233,3 +233,26 @@ func TestBirthdayWithoutYear(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// The end of an all-day series should be a date. Programs that write a time mean the day
+// it names, or midnight on the panel's clock put into UTC (Exchange).
+func TestAllDaySeriesEndsOnItsLastDay(t *testing.T) {
+	for _, c := range []struct{ zone, until string }{
+		{"Europe/Berlin", "20261005"}, {"Europe/Berlin", "20261005T000000"},
+		{"Europe/Berlin", "20261005T000000Z"}, {"Europe/Berlin", "20261005T235959Z"},
+		{"Europe/Berlin", "20261004T220000Z"},
+		{"America/New_York", "20261005"}, {"America/New_York", "20261005T000000"},
+		{"America/New_York", "20261005T000000Z"}, {"America/New_York", "20261005T235959Z"},
+		{"America/New_York", "20261005T040000Z"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261001\nRRULE:FREQ=DAILY;UNTIL=" + c.until + "\nSUMMARY:Messe\nEND:VEVENT\n"
+		got := listed(t, events, time.Date(2026, 10, 4, 0, 0, 0, 0, loc), 7)
+		if want := "4 Oct – 5 Oct Messe\n5 Oct – 6 Oct Messe"; got != want {
+			t.Errorf("%s until %s: got\n%s\nwant\n%s", c.zone, c.until, got, want)
+		}
+	}
+}
