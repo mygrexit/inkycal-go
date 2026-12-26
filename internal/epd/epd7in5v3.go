@@ -6,11 +6,6 @@ import "time"
 // and epd_7_in_5_v3_colour (b/w/red). Init is shared; the upstream differences
 // are listed in epd75V3Variant.
 
-func init() {
-	Models["epd_7_in_5_v3"] = [2]int{880, 528}
-	Models["epd_7_in_5_v3_colour"] = [2]int{880, 528}
-}
-
 // epd75V3Variant spells out every point where the two upstream drivers differ.
 type epd75V3Variant struct {
 	colour         bool

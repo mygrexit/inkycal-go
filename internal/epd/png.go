@@ -1,7 +1,6 @@
 package epd
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -25,8 +24,8 @@ func (p *pngDisplay) Size() (int, int) { return p.w, p.h }
 func (p *pngDisplay) Clear(int) error { return nil }
 
 func (p *pngDisplay) Show(f render.Frame) error {
-	if f.W != p.w || f.H != p.h {
-		return fmt.Errorf("frame %dx%d, display %dx%d", f.W, f.H, p.w, p.h)
+	if err := checkFrame(f, p.w, p.h); err != nil {
+		return err
 	}
 	return writePNG(p.path, f.Preview())
 }
@@ -37,11 +36,6 @@ func (p *pngDisplay) Show(f render.Frame) error {
 // black/white canvas with the colour band pasted in pure red (models without "colour"),
 // in portrait as Inkycal renders it (getbuffer does not rotate here).
 
-func init() {
-	Models["image_file"] = [2]int{800, 480}
-	Models["image_file_12_in_48"] = [2]int{1304, 984}
-}
-
 // ImageFile writes frames like upstream's image_file drivers.
 type ImageFile struct {
 	dir  string
@@ -49,20 +43,14 @@ type ImageFile struct {
 }
 
 // NewImageFile writes into dir ("" = the working directory, like upstream).
-func NewImageFile(model, dir string) (*ImageFile, error) {
-	size, ok := Models[model]
-	if !ok || (model != "image_file" && model != "image_file_12_in_48") {
-		return nil, fmt.Errorf("epd: %q is not an image_file model", model)
-	}
-	return &ImageFile{dir: dir, w: size[0], h: size[1]}, nil
-}
+func NewImageFile(dir string, w, h int) *ImageFile { return &ImageFile{dir: dir, w: w, h: h} }
 
 func (d *ImageFile) Size() (int, int) { return d.w, d.h }
 
 // Show writes getbuffer_image.png and display_image.png (the same portrait image).
 func (d *ImageFile) Show(f render.Frame) error {
-	if f.W != d.w || f.H != d.h {
-		return fmt.Errorf("epd: frame %dx%d, image_file is %dx%d", f.W, f.H, d.w, d.h)
+	if err := checkFrame(f, d.w, d.h); err != nil {
+		return err
 	}
 	img := portraitImage(f)
 	for _, name := range []string{"getbuffer_image.png", "display_image.png"} {

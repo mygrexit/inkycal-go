@@ -35,6 +35,7 @@ type Settings struct {
 	Grid                *layout.Grid  `json:"grid"`       // grid layouts: cells per module instead of stacking
 	ColourInk           string        `json:"colour_ink"` // "red" or "yellow": what the colour layer looks like (builder preview)
 	Theme               *Style        `json:"theme"`      // page look; modules may override it with "style"
+	VCOM                AnyText       `json:"vcom"`       // IT8951 panels: the voltage printed on the cable; "VCOM" works too
 	Modules             []ModuleEntry `json:"modules"`
 
 	// Warnings are problems Load worked around for the whole page (a broken theme).

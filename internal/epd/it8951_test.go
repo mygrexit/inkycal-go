@@ -2,9 +2,6 @@ package epd
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -24,37 +21,31 @@ type fakeIT8951 struct {
 	lastCmd uint16
 	lastArg []uint16
 	lutBusy uint16
-	failCmd uint16
-	closed  int
 	setVCOM []uint16
 	pauses  *pauses
+	fault   fault
 }
 
-func (b *fakeIT8951) log(s string) { b.ops = append(b.pauses.appendTo(b.ops), s) }
-func (b *fakeIT8951) Open() error  { b.log("open"); return nil }
-func (b *fakeIT8951) Close() error { b.log("close"); b.closed++; return nil }
-func (b *fakeIT8951) SetReset(high bool) error {
-	if high {
-		b.log("rst 01")
-	} else {
-		b.log("rst 00")
-	}
-	return nil
+func (b *fakeIT8951) take() []string {
+	ops := b.pauses.appendTo(b.ops)
+	b.ops = nil
+	return ops
 }
+
+func (b *fakeIT8951) log(s string)             { b.ops = append(b.pauses.appendTo(b.ops), s) }
+func (b *fakeIT8951) Open() error              { b.log("open"); return nil }
+func (b *fakeIT8951) Close() error             { b.log("close"); return nil }
+func (b *fakeIT8951) SetReset(high bool) error { b.log("rst " + hexLevel(high)); return nil }
 func (b *fakeIT8951) Command(c uint16) error {
-	if b.failCmd != 0 && c == b.failCmd {
-		return errors.New("spi failed")
-	}
 	b.log(fmt.Sprintf("cmd %04x", c))
 	b.lastCmd, b.lastArg = c, nil
-	return nil
+	return b.fault.failCommand()
 }
 func (b *fakeIT8951) Write(p []byte) error {
-	if len(p) > 32 {
-		b.log(fmt.Sprintf("data %d sha256:%s", len(p), sha16(p)))
-		return nil
+	if b.fault.data {
+		return errBroken
 	}
-	b.log("data " + hex.EncodeToString(p))
+	b.log("data " + dataText(p))
 	if len(p) == 2 {
 		b.lastArg = append(b.lastArg, uint16(p[0])<<8|uint16(p[1]))
 		if b.lastCmd == itVCOM && len(b.lastArg) == 2 && b.lastArg[0] == 1 {
@@ -81,15 +72,12 @@ func (b *fakeIT8951) Read(n int) ([]uint16, error) {
 	case b.lastCmd == itVCOM:
 		out[0] = b.vcomReg
 	case b.lastCmd == itRegRead && len(b.lastArg) == 1 && b.lastArg[0] == itRegLUTAFSR:
-		b.lutBusy ^= 1
+		if b.lutBusy ^= 1; b.fault.busy {
+			b.lutBusy = 1
+		}
 		out[0] = b.lutBusy
 	}
 	return out, nil
-}
-
-func sha16(p []byte) string {
-	s := sha256.Sum256(p)
-	return hex.EncodeToString(s[:])[:16]
 }
 
 // expectedWire packs grey nibbles (one per pixel, row-major, w even) the way the C code
@@ -135,8 +123,7 @@ func itSession(w, h int, vcom uint16, white, image []byte) []string {
 	load := func(data []byte) []string {
 		s := []string{"cmd 0011", "data 020a", "data 0012", "cmd 0011", "data 0208", "data 36e0",
 			"cmd 0021", "data 0020", "data 0000", "data 0000", hex4(w), hex4(h)}
-		s = append(s, fmt.Sprintf("data %d sha256:%s", len(data), sha16(data)))
-		return append(s, "cmd 0022")
+		return append(s, "data "+dataText(data), "cmd 0022")
 	}
 	ops := []string{"open", "rst 01", "rst 00", "rst 01",
 		"cmd 0001",            // SYS_RUN
@@ -162,7 +149,7 @@ func itSession(w, h int, vcom uint16, white, image []byte) []string {
 func compareOps(t *testing.T, want, got []string) {
 	t.Helper()
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("sequence differs from the C program: %s", diffLines(strings.Join(want, "\n"), strings.Join(got, "\n")))
+		t.Errorf("sequence differs from the C program: %s", firstDiff(strings.Join(want, "\n"), strings.Join(got, "\n")))
 	}
 }
 
@@ -174,14 +161,11 @@ func TestIT8951Sequence(t *testing.T) {
 		mirror bool
 	}{{"9_in_7", false}, {"10_in_3", true}, {"7_in_8", false}} {
 		t.Run(tc.model, func(t *testing.T) {
-			size := Models[tc.model]
-			w, h := size[0], size[1]
+			m := modelOf(t, tc.model)
+			w, h := m.w, m.h
 			bus := &fakeIT8951{panelW: w, panelH: h, lut: "M841_TFA5210", vcomReg: 1500}
 			var slept time.Duration
-			d, err := NewIT8951(bus, func(d time.Duration) { slept += d }, tc.model, "1.48")
-			if err != nil {
-				t.Fatal(err)
-			}
+			d := NewIT8951(bus, func(d time.Duration) { slept += d }, w, h, m.driver.(onIT8951).mirror, "1.48")
 			f := patternFrame(w, h)
 			if err := d.Show(f); err != nil {
 				t.Fatal(err)
@@ -199,7 +183,7 @@ func TestIT8951Sequence(t *testing.T) {
 
 func TestIT8951SkipsVCOMWhenEqual(t *testing.T) {
 	bus := &fakeIT8951{panelW: 1200, panelH: 825, lut: "M841", vcomReg: 2000}
-	d, _ := NewIT8951(bus, func(time.Duration) {}, "9_in_7", "")
+	d := NewIT8951(bus, noSleep, 1200, 825, false, "")
 	if err := d.Show(patternFrame(1200, 825)); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +193,7 @@ func TestIT8951SkipsVCOMWhenEqual(t *testing.T) {
 }
 
 func TestIT8951RedIsDarkGrey(t *testing.T) {
-	d, _ := NewIT8951(&fakeIT8951{}, func(time.Duration) {}, "9_in_7", "")
+	d := NewIT8951(&fakeIT8951{}, noSleep, 1200, 825, false, "")
 	stride := (1200 + 7) / 8
 	f := render.Frame{W: 1200, H: 825, Black: bytes.Repeat([]byte{0xFF}, stride*825), Red: make([]byte, stride*825)}
 	f.Black[0] = 0x7F // (0,0) black
@@ -222,7 +206,7 @@ func TestIT8951RedIsDarkGrey(t *testing.T) {
 
 func TestIT8951FourByteAlign(t *testing.T) {
 	bus := &fakeIT8951{panelW: 1448, panelH: 1072, lut: "M641", vcomReg: 2000}
-	d, _ := NewIT8951(bus, func(time.Duration) {}, "9_in_7", "") // 1200x825 BMP on a 6" HD panel
+	d := NewIT8951(bus, noSleep, 1200, 825, false, "") // 1200x825 BMP on a 6" HD panel
 	if err := d.Show(patternFrame(1200, 825)); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +218,7 @@ func TestIT8951FourByteAlign(t *testing.T) {
 }
 
 func TestParseVCOM(t *testing.T) {
-	for in, want := range map[string]uint16{"": 2000, "2.0": 2000, "1.48": 1480, "-1.48": 1480, "2": 2000, "2.51": 2510, "1.005": 1004} {
+	for in, want := range map[string]uint16{"2.0": 2000, "1.48": 1480, "-1.48": 1480, "2": 2000, "2.51": 2510, "1.005": 1004} {
 		got, err := parseVCOM(in)
 		if err != nil || got != want {
 			t.Errorf("parseVCOM(%q) = %d, %v; want %d", in, got, err, want)
@@ -243,51 +227,32 @@ func TestParseVCOM(t *testing.T) {
 	if _, err := parseVCOM("abc"); err == nil {
 		t.Error("parseVCOM(abc) accepted")
 	}
-	if d, _ := NewIT8951(&fakeIT8951{}, nil, "7_in_8", "junk"); d.vcom != 2000 {
-		t.Errorf("invalid vcom → %d, want default 2000", d.vcom)
+	for _, vcom := range []string{"junk", ""} {
+		if d := NewIT8951(&fakeIT8951{}, nil, 1872, 1404, false, vcom); d.vcom != 2000 {
+			t.Errorf("vcom %q → %d, want default 2000", vcom, d.vcom)
+		}
 	}
 }
 
-func TestIT8951RejectsWrongFrameAndModel(t *testing.T) {
-	bus := &fakeIT8951{panelW: 1200, panelH: 825}
-	d, _ := NewIT8951(bus, func(time.Duration) {}, "9_in_7", "")
-	if err := d.Show(patternFrame(800, 480)); err == nil {
-		t.Error("wrong frame size accepted")
-	}
-	if len(bus.ops) != 0 {
-		t.Errorf("bus touched: %v", bus.ops)
-	}
-	if _, err := NewIT8951(bus, nil, "epd_7_in_5_v2_colour", ""); err == nil {
-		t.Error("non-IT8951 model accepted")
-	}
-}
-
-func TestIT8951ClosesOnError(t *testing.T) {
-	for _, c := range []uint16{itSysRun, itLoadArea, itDisplayBuf, itSleep} {
-		bus := &fakeIT8951{panelW: 1200, panelH: 825, failCmd: c}
-		d, _ := NewIT8951(bus, func(time.Duration) {}, "9_in_7", "")
-		if err := d.Show(patternFrame(1200, 825)); err == nil {
-			t.Errorf("cmd %04x: error swallowed", c)
-		}
-		if bus.closed != 1 {
-			t.Errorf("cmd %04x: closed %d times", c, bus.closed)
-		}
-	}
+// A HAT without a panel answers with nonsense: stop, and leave the bus closed.
+func TestIT8951ClosesWithoutAPanel(t *testing.T) {
 	bus := &fakeIT8951{} // panel reports 0x0
-	d, _ := NewIT8951(bus, func(time.Duration) {}, "9_in_7", "")
-	if err := d.Show(patternFrame(1200, 825)); err == nil || bus.closed != 1 {
-		t.Errorf("0x0 panel: err %v, closed %d", err, bus.closed)
+	if err := NewIT8951(bus, noSleep, 1200, 825, false, "").Show(patternFrame(1200, 825)); err == nil {
+		t.Error("no error")
+	}
+	if bus.ops[len(bus.ops)-1] != "close" {
+		t.Error("bus left open")
 	}
 }
 
 func TestIT8951ClearCycles(t *testing.T) {
 	bus := &fakeIT8951{panelW: 1200, panelH: 825, vcomReg: 2000}
-	d, _ := NewIT8951(bus, func(time.Duration) {}, "9_in_7", "")
+	d := NewIT8951(bus, noSleep, 1200, 825, false, "")
 	if err := d.Clear(2); err != nil {
 		t.Fatal(err)
 	}
-	black := "data 495000 sha256:" + sha16(make([]byte, 495000))
-	white := "data 495000 sha256:" + sha16(bytes.Repeat([]byte{0xFF}, 495000))
+	black := "data " + dataText(make([]byte, 495000))
+	white := "data " + dataText(filled(495000, 0xFF))
 	var images []string
 	opens := 0
 	for i, op := range bus.ops {

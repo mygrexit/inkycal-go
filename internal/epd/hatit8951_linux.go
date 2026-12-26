@@ -3,9 +3,7 @@
 package epd
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"runtime"
@@ -15,8 +13,6 @@ import (
 	"unsafe"
 
 	"github.com/warthog618/go-gpiocdev"
-
-	"inkycal/internal/config"
 )
 
 // IT8951 HAT wiring (DEV_Config.h): RST 17, HRDY ("BUSY") 24, CS 8 (= CE0) driven by
@@ -34,49 +30,6 @@ const (
 	spidevBufsizPath = "/sys/module/spidev/parameters/bufsiz"
 )
 
-func init() {
-	for _, m := range []string{"7_in_8", "9_in_7", "10_in_3"} {
-		openers[m] = func() (Display, error) {
-			bus, err := newIT8951LinuxBus()
-			if err != nil {
-				return nil, err
-			}
-			return NewIT8951(bus, time.Sleep, m, settingsVCOM())
-		}
-	}
-}
-
-// settingsVCOM reads "vcom" (or "VCOM") from settings.json like inkycal/settings.py.
-func settingsVCOM() string {
-	path, err := config.FindSettings(SettingsPath)
-	if err != nil {
-		slog.Info("epd: no settings.json for VCOM, using default", "vcom", itDefaultVCOM)
-		return itDefaultVCOM
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		slog.Info("epd: cannot read settings.json for VCOM, using default", "vcom", itDefaultVCOM, "err", err)
-		return itDefaultVCOM
-	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return itDefaultVCOM
-	}
-	v, ok := m["vcom"]
-	if !ok {
-		v, ok = m["VCOM"]
-	}
-	if !ok {
-		slog.Info("epd: settings.json has no vcom, using upstream default (set \"vcom\" to the value printed on the panel's FPC)", "vcom", itDefaultVCOM)
-		return itDefaultVCOM
-	}
-	var s string
-	if json.Unmarshal(v, &s) == nil {
-		return s
-	}
-	return strings.TrimSpace(string(v)) // a JSON number, as the web UI saves it
-}
-
 // spiIocTransfer is struct spi_ioc_transfer (linux/spi/spidev.h).
 type spiIocTransfer struct {
 	txBuf, rxBuf   uint64
@@ -92,26 +45,24 @@ type spiIocTransfer struct {
 
 type it8951LinuxBus struct {
 	rst, hrdy, cs *gpiocdev.Line // cs nil: the kernel drives CE0
-	spi           *os.File
+	spi           spiPort
 	bufsiz        int
 }
 
-func newIT8951LinuxBus() (*it8951LinuxBus, error) {
-	b := &it8951LinuxBus{bufsiz: 4096}
-	var err error
-	if b.rst, err = gpiocdev.RequestLine(gpioChip, itPinRST, gpiocdev.AsOutput(0)); err != nil {
-		return nil, fmt.Errorf("gpio %d: %w", itPinRST, err)
-	}
-	if b.hrdy, err = gpiocdev.RequestLine(gpioChip, itPinHRDY, gpiocdev.AsInput); err != nil {
-		b.rst.Close()
-		return nil, fmt.Errorf("gpio %d: %w", itPinHRDY, err)
+func newHATIT8951() (it8951Bus, error) {
+	var g gpioLines
+	b := &it8951LinuxBus{rst: g.output(itPinRST, 0), hrdy: g.input(itPinHRDY), bufsiz: spiChunk}
+	if g.err != nil {
+		return nil, g.err
 	}
 	// Upstream holds CS low across preamble, HRDY wait and data. That needs GPIO 8 free
 	// (dtoverlay=spi0-0cs); with the standard overlay the kernel owns CE0 and each
 	// transaction becomes one SPI message with a short gap after the preamble.
-	if b.cs, err = gpiocdev.RequestLine(gpioChip, itPinCS, gpiocdev.AsOutput(1)); err != nil {
-		b.cs = nil
+	cs, err := gpiocdev.RequestLine(gpioChip, itPinCS, gpiocdev.AsOutput(1))
+	if err != nil {
 		slog.Info("epd: IT8951 chip select driven by the kernel (GPIO 8 busy)", "err", err)
+	} else {
+		b.cs = cs
 	}
 	if raw, err := os.ReadFile(spidevBufsizPath); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && n >= 64 {
@@ -122,45 +73,21 @@ func newIT8951LinuxBus() (*it8951LinuxBus, error) {
 }
 
 func (b *it8951LinuxBus) Open() error {
-	f, err := os.OpenFile(spiDev, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("open %s (is SPI enabled?): %w", spiDev, err)
-	}
-	mode, bits, speed := uint8(0), uint8(8), uint32(itSpeed)
 	if b.cs != nil {
-		mode |= spiNoCS
+		return b.spi.open(itSpeed, spiNoCS)
 	}
-	for _, s := range []struct {
-		req uintptr
-		val unsafe.Pointer
-	}{{spiIocWrMode, unsafe.Pointer(&mode)}, {spiIocWrBitsPerWord, unsafe.Pointer(&bits)}, {spiIocWrMaxSpeedHz, unsafe.Pointer(&speed)}} {
-		if err := ioctl(f.Fd(), s.req, s.val); err != nil {
-			f.Close()
-			return fmt.Errorf("spi ioctl %#x: %w", s.req, err)
-		}
-	}
-	b.spi = f
-	return nil
+	return b.spi.open(itSpeed, 0)
 }
 
 func (b *it8951LinuxBus) Close() error {
-	if b.spi != nil {
-		b.spi.Close()
-		b.spi = nil
-	}
+	err := b.spi.close()
 	if b.cs != nil {
-		b.cs.SetValue(0) // DEV_Module_Exit
+		err = errors.Join(err, b.cs.SetValue(0)) // DEV_Module_Exit
 	}
-	return b.rst.SetValue(0)
+	return errors.Join(err, b.rst.SetValue(0))
 }
 
-func (b *it8951LinuxBus) SetReset(high bool) error {
-	v := 0
-	if high {
-		v = 1
-	}
-	return b.rst.SetValue(v)
-}
+func (b *it8951LinuxBus) SetReset(high bool) error { return b.rst.SetValue(level(high)) }
 
 // waitHRDY is EPD_IT8951_ReadBusy (HRDY high = ready), with a timeout.
 func (b *it8951LinuxBus) waitHRDY() error {
@@ -183,7 +110,7 @@ func (b *it8951LinuxBus) waitHRDY() error {
 // tx; rx (if not nil) receives what was clocked in during tx.
 func (b *it8951LinuxBus) message(preamble uint16, tx, rx []byte) error {
 	return spiMessage(preamble, tx, rx, func(m *[2]spiIocTransfer) error {
-		return ioctl(b.spi.Fd(), spiIocMessage2, unsafe.Pointer(m))
+		return b.spi.ioctl(spiIocMessage2, unsafe.Pointer(m))
 	})
 }
 
@@ -215,7 +142,7 @@ func (b *it8951LinuxBus) manual(preamble uint16, body func() error) error {
 		return err
 	}
 	err := func() error {
-		if err := writeSPI(b.spi, []byte{byte(preamble >> 8), byte(preamble)}); err != nil {
+		if err := b.spi.write([]byte{byte(preamble >> 8), byte(preamble)}); err != nil {
 			return err
 		}
 		if err := b.waitHRDY(); err != nil {
@@ -223,16 +150,13 @@ func (b *it8951LinuxBus) manual(preamble uint16, body func() error) error {
 		}
 		return body()
 	}()
-	if e := b.cs.SetValue(1); err == nil {
-		err = e
-	}
-	return err
+	return errors.Join(err, b.cs.SetValue(1))
 }
 
 func (b *it8951LinuxBus) Command(c uint16) error {
 	word := []byte{byte(c >> 8), byte(c)}
 	if b.cs != nil {
-		return b.manual(0x6000, func() error { return writeSPI(b.spi, word) })
+		return b.manual(0x6000, func() error { return b.spi.write(word) })
 	}
 	if err := b.waitHRDY(); err != nil {
 		return err
@@ -242,14 +166,14 @@ func (b *it8951LinuxBus) Command(c uint16) error {
 
 func (b *it8951LinuxBus) Write(p []byte) error {
 	if b.cs != nil {
-		return b.manual(0x0000, func() error { return writeSPI(b.spi, p) })
+		return b.manual(0x0000, func() error { return b.spi.write(p) })
 	}
 	// spidev limits one message to bufsiz bytes, so long data runs become several write
 	// transactions; the IT8951 consumes them in order (upstream itself sends one word per
 	// transaction).
-	max := (b.bufsiz - 2) &^ 1
+	limit := (b.bufsiz - 2) &^ 1
 	for len(p) > 0 {
-		n := min(len(p), max)
+		n := min(len(p), limit)
 		if err := b.waitHRDY(); err != nil {
 			return err
 		}
@@ -265,14 +189,13 @@ func (b *it8951LinuxBus) Read(n int) ([]uint16, error) {
 	buf := make([]byte, 2+2*n) // dummy word, then data
 	if b.cs != nil {
 		err := b.manual(0x1000, func() error {
-			if _, err := b.spi.Read(buf[:2]); err != nil {
+			if err := b.spi.read(buf[:2]); err != nil {
 				return err
 			}
 			if err := b.waitHRDY(); err != nil {
 				return err
 			}
-			_, err := b.spi.Read(buf[2:])
-			return err
+			return b.spi.read(buf[2:])
 		})
 		if err != nil {
 			return nil, err

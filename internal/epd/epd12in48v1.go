@@ -5,11 +5,6 @@ import (
 	"time"
 )
 
-func init() {
-	Models["epd_12_in_48"] = [2]int{w12, h12}
-	Models["epd_12_in_48_colour"] = [2]int{w12, h12}
-}
-
 // NewEPD12in48 creates the black/white 12.48" driver (Python: epd_12_in_48); sleep is
 // time.Sleep in production.
 func NewEPD12in48(bus Bus12, sleep func(time.Duration)) Display {

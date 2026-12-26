@@ -2,13 +2,6 @@ package epd
 
 import "time"
 
-func init() {
-	Models["epd_5_in_83_V2"] = [2]int{648, 480}
-	// Upstream treats this black/white/red panel as black/white: display.py picks
-	// colour by "colour" in the model name. See NewEPD5in83bV2.
-	Models["epd5in83b_V2"] = [2]int{648, 480}
-}
-
 // initUC8179 is the init() shared by the UC8179 V2 drivers (5.83" V2, 5.83" b V2,
 // 7.5" V2); booster, if set, is the 7.5" V2's leading booster soft start (0x06).
 func initUC8179(e *panel, booster []byte, panelSetting, vcom byte) func() error {

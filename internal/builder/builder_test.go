@@ -113,8 +113,8 @@ func TestCatalog(t *testing.T) {
 	s, _ := newTestServer(t, gridSettings)
 	rec := do(t, s, "GET", "/api/catalog", "", true)
 	var got struct {
-		Models      map[string][2]int `json:"models"`
-		Modules     []modules.Meta    `json:"modules"`
+		Panels      map[string]epd.Panel `json:"panels"`
+		Modules     []modules.Meta       `json:"modules"`
 		Grid        struct{ Columns, Rows int }
 		TilePadding [2]int           `json:"tile_padding"`
 		FontRule    modules.FontRule `json:"font_rule"`
@@ -122,7 +122,7 @@ func TestCatalog(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Models["epd_12_in_48_colour_V2"] != [2]int{1304, 984} || len(got.Modules) != 2 || got.Grid.Columns != 12 {
+	if got.Panels["epd_12_in_48_colour_V2"].W != 1304 || len(got.Modules) != 2 || got.Grid.Columns != 12 {
 		t.Errorf("catalog %+v", got)
 	}
 	// what tile.js makes new tiles with
@@ -475,8 +475,8 @@ func TestTemplatesFit(t *testing.T) {
 	}
 	for _, tpl := range templates {
 		for _, model := range []string{"epd_7_in_5_v2_colour", "epd_12_in_48_colour_V2"} {
-			size := epd.Models[model]
-			pageW, areaH := size[1], size[0]
+			panel, _ := epd.Find(model)
+			pageW, areaH := panel.H, panel.W
 			var cells []layout.Cell
 			for _, m := range tpl.Modules {
 				meta, ok := metas[m.Name]

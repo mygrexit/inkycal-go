@@ -19,17 +19,16 @@ const (
 	All = M1 | S1 | M2 | S2
 )
 
+var parts12 = [...]Part{M1, S1, M2, S2}
+
 func (p Part) String() string {
 	if p == All {
 		return "ALL"
 	}
 	var names []string
-	for _, n := range []struct {
-		p    Part
-		name string
-	}{{M1, "M1"}, {S1, "S1"}, {M2, "M2"}, {S2, "S2"}} {
-		if p&n.p != 0 {
-			names = append(names, n.name)
+	for i, name := range []string{"M1", "S1", "M2", "S2"} {
+		if p&parts12[i] != 0 {
+			names = append(names, name)
 		}
 	}
 	return strings.Join(names, "+")
@@ -252,7 +251,7 @@ func (e *panel12) refresh(black, red []byte) error {
 	if err := e.cmd(All, 0x12); err != nil { // refresh
 		return err
 	}
-	for _, p := range []Part{M1, S1, M2, S2} {
+	for _, p := range parts12 {
 		if err := e.waitBusy(p); err != nil {
 			return err
 		}

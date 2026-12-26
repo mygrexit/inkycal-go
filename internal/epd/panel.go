@@ -1,6 +1,7 @@
 package epd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"time"
@@ -209,7 +210,7 @@ func calibrate(n int, colour bool, cycles int, refresh func(black, red []byte) e
 		steps = [][2][]byte{{allBlack, noRed}, {white, allRed}, {white, noRed}}
 	}
 	return func() error {
-		for i := 0; i < cycles; i++ {
+		for range cycles {
 			for _, s := range steps {
 				if err := refresh(s[0], s[1]); err != nil {
 					return err
@@ -222,11 +223,7 @@ func calibrate(n int, colour bool, cycles int, refresh func(black, red []byte) e
 
 // filled returns n bytes of b.
 func filled(n int, b byte) []byte {
-	p := make([]byte, n)
-	for i := range p {
-		p[i] = b
-	}
-	return p
+	return bytes.Repeat([]byte{b}, n)
 }
 
 // inverted returns ^p (panels whose RAM wants 1 = black, or 0 = red).

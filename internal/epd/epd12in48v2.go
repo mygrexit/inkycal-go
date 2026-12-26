@@ -15,7 +15,7 @@ type EPD12in48V2 struct{ *panel12 }
 var _ Preparer = (*EPD12in48V2)(nil)
 
 // NewEPD12in48V2 creates the driver; sleep is time.Sleep in production and a fake in tests.
-func NewEPD12in48V2(bus Bus12, sleep func(time.Duration)) *EPD12in48V2 {
+func NewEPD12in48V2(bus Bus12, sleep func(time.Duration)) Display {
 	e := &EPD12in48V2{newPanel12(bus, sleep, true)}
 	e.initSeq = func() error {
 		if err := e.cmds(slices.Concat(panelSetting12(0x0F, 0x03), booster12, resolution12, []op12{

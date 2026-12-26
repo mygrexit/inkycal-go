@@ -2,11 +2,6 @@ package epd
 
 import "time"
 
-func init() {
-	Models["epd_4_in_2"] = [2]int{400, 300}
-	Models["epd_4_in_2_colour"] = [2]int{400, 300}
-}
-
 // 4.2" LUTs from upstream epd_4_in_2.py (lut_vcom0 is 44 bytes, the others 42).
 var (
 	lut4in2Vcom0 = []byte{

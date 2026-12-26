@@ -16,11 +16,9 @@ func TestImageFileWritesPortraitCanvas(t *testing.T) {
 		w, h  int
 	}{{"image_file", 800, 480}, {"image_file_12_in_48", 1304, 984}} {
 		t.Run(tc.model, func(t *testing.T) {
-			if Models[tc.model] != [2]int{tc.w, tc.h} {
-				t.Fatalf("size %v", Models[tc.model])
-			}
 			dir := t.TempDir()
-			d, err := NewImageFile(tc.model, dir)
+			t.Chdir(dir) // it writes into the working directory, like upstream
+			d, err := Open(tc.model, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,7 +63,7 @@ func TestImageFileWritesPortraitCanvas(t *testing.T) {
 
 func TestImageFileClearEndsWhite(t *testing.T) {
 	dir := t.TempDir()
-	d, _ := NewImageFile("image_file", dir)
+	d := NewImageFile(dir, 800, 480)
 	if err := d.Clear(1); err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +78,6 @@ func TestImageFileClearEndsWhite(t *testing.T) {
 	}
 	if got := color.NRGBAModel.Convert(img.At(5, 5)).(color.NRGBA); got != (color.NRGBA{255, 255, 255, 255}) {
 		t.Errorf("after clear: %v", got)
-	}
-	if _, err := NewImageFile("9_in_7", dir); err == nil {
-		t.Error("non image_file model accepted")
 	}
 }
 

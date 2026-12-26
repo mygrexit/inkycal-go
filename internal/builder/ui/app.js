@@ -91,7 +91,7 @@ const metaOf = name => state.catalog.modules.find(m => m.name === name);
 const cells = () => modules().map(m => m.config.cell);
 
 function page() {
-  const [w, h] = state.catalog.models[state.settings.model] || [800, 480];
+  const { w, h } = state.catalog.panels[state.settings.model] || { w: 800, h: 480 };
   const pageW = h, pageH = w; // portrait, as the panel lays it out
   const info = state.settings.info_section ? Number(state.settings.info_section_height) || 70 : 0;
   return { pageW, pageH, info, areaH: pageH - info };
@@ -1344,7 +1344,7 @@ async function load() {
     const converted = toGrid();
     if (isNew) banner("New settings: choose your display under Page, then add modules.");
     else if (converted) banner("This layout was stacked; it is now a grid. Nothing is written until you save.");
-    if (!state.catalog.models[state.settings.model]) banner(`Unknown display "${state.settings.model}": choose one under Page.`);
+    if (!state.catalog.panels[state.settings.model]) banner(`Unknown display "${state.settings.model}": choose one under Page.`);
   } catch (err) {
     document.body.textContent = "Could not load: " + err.message;
     return;

@@ -190,7 +190,6 @@ func (s *Server) catalog(w http.ResponseWriter, _ *http.Request) {
 		"guides":       guides,
 		"templates":    templates,
 		"tile_padding": [2]int{tilePadX, tilePadY},
-		"models":       epd.Models,
 		"panels":       panels,
 		"panel_list":   list,
 		"modules":      catalogModules(s.cfg.Catalog),
@@ -226,7 +225,7 @@ func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) ([]byte, *
 		return nil, nil, false
 	}
 	st.SetDir(filepath.Dir(s.cfg.SettingsPath)) // custom fonts are relative to settings.json
-	if _, ok := epd.Models[st.Model]; !ok {
+	if _, ok := epd.Find(st.Model); !ok {
 		http.Error(w, fmt.Sprintf("display model %q not supported", st.Model), http.StatusBadRequest)
 		return nil, nil, false
 	}
@@ -341,7 +340,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	size := epd.Models[st.Model]
+	panel, _ := epd.Find(st.Model) // readSettings checked it
 	client := s.cached
 	if r.URL.Query().Get("refresh") == "1" {
 		client = s.live
@@ -352,7 +351,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	start := time.Now()
 	o := app.ComposeOptions{
-		Settings: st, PanelW: size[0], PanelH: size[1], Fetch: client, Loc: time.Local, Registry: s.cfg.Registry,
+		Settings: st, PanelW: panel.W, PanelH: panel.H, Fetch: client, Loc: time.Local, Registry: s.cfg.Registry,
 	}
 	composed, err := app.Compose(ctx, o, time.Now())
 	if err != nil {
@@ -364,7 +363,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 		colour = colourYellow
 	}
 	var img bytes.Buffer
-	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&img, composed.Canvas.PreviewInks(epd.Inks(st.Model), colour)); err != nil {
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&img, composed.Canvas.PreviewInks(panel.Inks, colour)); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

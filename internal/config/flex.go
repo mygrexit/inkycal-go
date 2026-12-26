@@ -86,6 +86,20 @@ func (f *FlexString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// AnyText takes any JSON value: a string as it is, null as "", anything else as its JSON
+// text. It is for keys that only their user can judge, so a slip there does not stop the
+// page from loading.
+type AnyText string
+
+func (a *AnyText) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		s = string(bytes.TrimSpace(b))
+	}
+	*a = AnyText(s)
+	return nil
+}
+
 // FlexBool accepts true/false, "true"/"True"/"false"/"False" and null (→ false).
 type FlexBool bool
 

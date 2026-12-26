@@ -5,8 +5,6 @@ import "time"
 // The 7.5" V2 panels, 800x480 (UC8179): epd_7_in_5_v2 (b/w) and epd_7_in_5_v2_colour
 // (b/w/red). One controller, but upstream drives them with different sequences.
 
-func init() { Models["epd_7_in_5_v2"] = [2]int{800, 480} }
-
 // NewEPD7in5V2 creates the epd_7_in_5_v2 driver; sleep is time.Sleep in production.
 // It has a booster soft start, and only the new-data RAM (0x13) is written.
 func NewEPD7in5V2(bus Bus, sleep func(time.Duration)) Display {
