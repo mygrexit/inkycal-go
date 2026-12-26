@@ -286,9 +286,15 @@ func (e *vevent) length() time.Duration {
 	return 0
 }
 
-// endFor is the exclusive end of an occurrence starting at s; dates keep whole days across DST.
+// wholeDays is true for dates and for times from midnight to midnight, as some programs
+// write all-day events.
+func (e *vevent) wholeDays() bool {
+	return e.allDay || e.hasEnd && e.end.After(e.start) && e.start.Equal(midnight(e.start)) && e.end.Equal(midnight(e.end))
+}
+
+// endFor is the exclusive end of an occurrence starting at s; whole days stay whole across DST.
 func (e *vevent) endFor(s time.Time) time.Time {
-	if e.allDay {
+	if e.wholeDays() {
 		days := int((e.length() + 12*time.Hour) / (24 * time.Hour))
 		return s.AddDate(0, 0, max(days, 1))
 	}
@@ -323,7 +329,7 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 	for _, t := range e.exdates {
 		set.ExDate(t)
 	}
-	return set.Between(from.Add(-e.length()-time.Second), to, true), nil
+	return set.Between(from.Add(-e.length()-time.Hour), to, true), nil // whole days can be an hour longer than length
 }
 
 // canRepeat is false for an hourly, minutely or secondly rule whose interval never meets its
@@ -378,7 +384,7 @@ func Parse(r io.Reader, from, to time.Time, loc *time.Location) ([]Event, error)
 		en := e.endFor(s)
 		s, en = s.In(loc), en.In(loc)
 		allDay := e.allDay
-		if !allDay && s.Equal(midnight(s)) && en.Equal(midnight(en)) && en.Sub(s) >= 24*time.Hour {
+		if !allDay && en.After(s) && s.Equal(midnight(s)) && en.Equal(midnight(en)) {
 			allDay = true // same rule as Python's iCalendar.all_day
 		}
 		overlaps := s.Before(to) && (en.After(from) || (en.Equal(s) && !s.Before(from)))

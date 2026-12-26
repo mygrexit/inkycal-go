@@ -303,3 +303,36 @@ func TestParseWindowsZones(t *testing.T) {
 		}
 	}
 }
+
+// Some programs write an all-day event as midnight to midnight. It stays one when the day
+// has 23 or 25 hours, alone and as part of a series.
+func TestParseMidnightToMidnightAcrossDST(t *testing.T) {
+	const single = `BEGIN:VEVENT
+DTSTART;TZID=W. Europe Standard Time:20260329T000000
+DTEND;TZID=W. Europe Standard Time:20260330T000000
+SUMMARY:Umzug
+END:VEVENT
+`
+	const sundays = `BEGIN:VEVENT
+DTSTART;TZID=W. Europe Standard Time:20260322T000000
+DTEND;TZID=W. Europe Standard Time:20260323T000000
+RRULE:FREQ=WEEKLY
+SUMMARY:Papa-Tag
+END:VEVENT
+`
+	loc := testkit.Berlin(t)
+	for _, c := range []struct {
+		name, events string
+		day          time.Time
+		want         string
+	}{
+		{"23 hours", single, time.Date(2026, 3, 29, 0, 0, 0, 0, loc), "29 Mar – 30 Mar Umzug"},
+		{"series, 23 hours", sundays, time.Date(2026, 3, 29, 0, 0, 0, 0, loc), "29 Mar – 30 Mar Papa-Tag"},
+		{"series, the day after", sundays, time.Date(2026, 3, 30, 0, 0, 0, 0, loc), ""},
+		{"series, 25 hours", sundays, time.Date(2026, 10, 25, 0, 0, 0, 0, loc), "25 Oct – 26 Oct Papa-Tag"},
+	} {
+		if got := listed(t, c.events, c.day, 1); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
