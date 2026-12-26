@@ -88,16 +88,29 @@ func ParseCommon(raw json.RawMessage) (Common, error) {
 // stay as far as they decoded, without defaults.
 func decodeCommon(raw json.RawMessage) (Common, error) {
 	var c Common
-	if err := json.Unmarshal(raw, &c); err != nil {
+	err := json.Unmarshal(raw, &c)
+	c.limit() // the hint of a broken tile is drawn in its size too
+	if err != nil {
 		return c, err
 	}
-	if c.FontSize == 0 {
+	if c.FontSize <= 0 {
 		c.FontSize = 14
 	}
 	if c.Language == "" {
 		c.Language = "en"
 	}
 	return c, nil
+}
+
+// limit cuts numbers that no panel needs: a typo would use up the memory while drawing.
+func (c *Common) limit() {
+	const size, font = 2000, 500
+	for i := range c.Size {
+		c.Size[i] = min(c.Size[i], size)
+	}
+	c.PaddingX = max(-size, min(c.PaddingX, size))
+	c.PaddingY = max(-size, min(c.PaddingY, size))
+	c.FontSize = min(c.FontSize, font)
 }
 
 // WithSize sets the section size (grid layouts) and checks it against the padding.

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -79,6 +80,24 @@ func TestParseCommonDefaultsAndTooSmall(t *testing.T) {
 	}
 	if _, err := ParseCommon([]byte(`{"size":[20,20],"padding_x":10,"padding_y":10}`)); err == nil {
 		t.Error("expected error for zero inner size")
+	}
+}
+
+// A typo in a number must not cost the panel its memory or the page: what no panel needs
+// is cut, also when another key of the tile does not decode.
+func TestParseCommonAbsurdNumbers(t *testing.T) {
+	for raw, want := range map[string]Common{
+		`{"size":[480,200],"fontsize":-1}`:                                          {Size: [2]int{480, 200}, FontSize: 14},
+		`{"size":[480,200],"fontsize":100000}`:                                      {Size: [2]int{480, 200}, FontSize: 500},
+		`{"size":[100000000,200]}`:                                                  {Size: [2]int{2000, 200}, FontSize: 14},
+		`{"size":[480,200],"padding_x":-100000000,"padding_y":-10}`:                 {Size: [2]int{480, 200}, PaddingX: -2000, PaddingY: -10, FontSize: 14},
+		`{"size":[100000000,100000000],"padding_x":"-100000000","language":["de"]}`: {Size: [2]int{2000, 2000}, PaddingX: -2000},
+	} {
+		c, _ := ParseCommon(json.RawMessage(raw))
+		c.Language = ""
+		if c != want {
+			t.Errorf("%s: got %+v, want %+v", raw, c, want)
+		}
 	}
 }
 
