@@ -17,6 +17,8 @@ import (
 	"inkycal/internal/timefmt"
 )
 
+const moduleTimeout = 60 * time.Second // for all modules together, they run at once
+
 // ModuleStatus is how one module of settings.json fared, in settings order.
 type ModuleStatus struct {
 	Err   error

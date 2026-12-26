@@ -1,0 +1,281 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"inkycal/internal/config"
+	"inkycal/internal/epd"
+	"inkycal/internal/render"
+	"inkycal/internal/schedule"
+	"inkycal/internal/state"
+)
+
+const (
+	networkWait   = 30 * time.Second // then the modules run on their cache
+	minSleep      = 90 * time.Second // the RTC alarm must not pass while we shut down
+	alarmEveryDay = 127              // PiSugar weekday bitmask
+	cacheKept     = 14 * 24 * time.Hour
+)
+
+// cycle is one update on its way from waking up to the power decision.
+type cycle struct {
+	*Options
+	start time.Time
+	now   time.Time // the time the page is drawn for
+	saved state.State
+	power power
+	res   Result
+}
+
+// power is what decides whether the device may switch itself off.
+type power struct {
+	alarmSet bool // the RTC will wake it again
+	plugged  bool // USB power
+	radioOff bool // switched off for the refresh, because it will
+}
+
+// RunCycle renders and shows one update. The returned Result is valid even when err != nil.
+//
+// Every second awake costs battery, so what can overlap does: the panel initialises while
+// the network comes up and the modules fetch, and the RTC is set while the panel refreshes.
+func RunCycle(ctx context.Context, o *Options) (Result, error) {
+	c := begin(o)
+	panel := wake(o.Display)
+	if o.Network != nil {
+		waitForNetwork(ctx, o.Network)
+	}
+	frame, err := c.draw(ctx)
+	if err != nil {
+		panel.release()
+		return c.res, err
+	}
+	clean := c.cleanCycles()
+	c.res.Refreshed = clean > 0 || !bool(o.Settings.ImageHash) || frame.Hash() != c.saved.LastHash
+	if !c.res.Refreshed {
+		slog.Info("image unchanged, skipping refresh")
+	}
+	refreshed := make(chan error, 1)
+	go func(refresh bool) {
+		if refresh {
+			refreshed <- panel.show(frame, clean)
+			return
+		}
+		panel.release()
+		refreshed <- nil
+	}(c.res.Refreshed)
+	c.setAlarm()
+	c.switchRadioOff()
+	err = <-refreshed
+	c.res.Timings.Display = time.Since(c.start) - c.res.Timings.Modules - c.res.Timings.Render
+	c.renewAlarm()
+	c.save(frame, clean > 0, err)
+	c.decidePower()
+	c.report()
+	return c.res, err
+}
+
+// begin sets the clock, plans the next update and loads the state.
+func begin(o *Options) *cycle {
+	c := &cycle{Options: o, start: time.Now(), res: Result{Timings: Timings{Boot: o.System.Uptime()}}}
+	if o.PiSugar != nil && !o.System.NTPSynced() {
+		if err := o.PiSugar.RTCToPi(); err != nil {
+			slog.Warn("rtc → system clock failed", "err", err)
+		}
+	}
+	c.now = o.Now().In(o.Loc)
+	c.res.Wake = nextWake(o.Settings, c.now)
+	saved, err := state.Load(o.StateDir)
+	if err != nil {
+		slog.Warn("state unreadable, starting fresh", "err", err)
+		saved = state.State{}
+	}
+	c.saved = saved
+	return c
+}
+
+// nextWake uses the fixed update_times when configured, else the update_interval grid.
+func nextWake(s *config.Settings, now time.Time) time.Time {
+	if times, err := schedule.ParseTimes(s.UpdateTimes); err == nil && len(times) > 0 {
+		return schedule.NextWakeAt(now, times, minSleep)
+	}
+	return schedule.NextWake(now, int(s.UpdateInterval), minSleep)
+}
+
+func waitForNetwork(ctx context.Context, n Network) {
+	// A cycle that died after switching the radio off (crash, failed power-off)
+	// must not leave the device unreachable: make sure it is on.
+	if err := n.RadioOn(); err != nil {
+		slog.Debug("switching the radio on failed", "err", err)
+	}
+	t0 := time.Now()
+	up := n.Wait(ctx, networkWait)
+	waited := time.Since(t0).Round(time.Millisecond)
+	if up {
+		slog.Info("network up", "waited", waited)
+	} else {
+		slog.Warn("no network, modules use their cache", "waited", waited)
+	}
+}
+
+// draw runs the modules and packs their page for the panel.
+func (c *cycle) draw(ctx context.Context) (render.Frame, error) {
+	page, err := Compose(ctx, c.composeOptions(), c.now)
+	if err != nil {
+		return render.Frame{}, err
+	}
+	for i, m := range page.Modules {
+		if m.Err != nil {
+			c.res.ModuleErrors = append(c.res.ModuleErrors, m.Err.Error())
+			slog.Error("module failed", "position", i+1, "err", m.Err)
+		}
+	}
+	c.res.Timings.Modules = time.Since(c.start) // from the cycle's start, waiting included
+	c.Fetch.Prune(cacheKept)
+	w, h := c.Display.Size()
+	frame, err := render.Pack(page.Canvas, w, h, int(c.Settings.Orientation))
+	c.res.Timings.Render = time.Since(c.start) - c.res.Timings.Modules
+	return frame, err
+}
+
+// cleanCycles is how many calibration cycles are due before this refresh.
+func (c *cycle) cleanCycles() int {
+	s := c.Settings
+	if bool(s.DisableCalibration) || !schedule.CalibrationDue(c.now, s.CalibrationHours, c.saved.LastCalibration) {
+		return 0
+	}
+	return int(s.CalibrationCycles)
+}
+
+// setAlarm programs the RTC for the next update.
+func (c *cycle) setAlarm() {
+	if c.PiSugar == nil {
+		return
+	}
+	if c.System.NTPSynced() {
+		if err := c.PiSugar.PiToRTC(); err != nil {
+			slog.Warn("system clock → rtc failed", "err", err)
+		}
+	}
+	err := c.PiSugar.SetAlarm(c.res.Wake, alarmEveryDay)
+	if err != nil {
+		slog.Error("setting wake-up alarm failed, staying on", "err", err)
+	}
+	c.power.alarmSet = err == nil
+	c.power.plugged, _ = c.PiSugar.PowerPlugged() // unsupported on old models → false
+}
+
+// renewAlarm moves an alarm that passed or nearly passed during the cycle: modules,
+// calibration or a cold panel can take longer than minSleep, and an alarm in the past
+// (alarmEveryDay) would only wake the device the next day.
+func (c *cycle) renewAlarm() {
+	if !c.power.alarmSet || c.res.Wake.Sub(c.Now()) >= minSleep {
+		return
+	}
+	c.res.Wake = nextWake(c.Settings, c.Now().In(c.Loc))
+	if err := c.PiSugar.SetAlarm(c.res.Wake, alarmEveryDay); err != nil {
+		slog.Error("re-setting wake-up alarm failed, staying on", "err", err)
+		c.power.alarmSet = false
+	}
+}
+
+func (c *cycle) mayPowerOff() bool {
+	return c.PiSugar != nil && bool(c.Settings.ShutdownAfterRun) && c.power.alarmSet && !c.System.Maintenance() && !c.power.plugged
+}
+
+// switchRadioOff saves the radio's power during the refresh (~50 s on the 12.48") when the
+// device powers off afterwards: nothing needs the network any more.
+func (c *cycle) switchRadioOff() {
+	if c.Network == nil || !c.mayPowerOff() {
+		return
+	}
+	c.power.radioOff = true
+	if err := c.Network.RadioOff(); err != nil {
+		slog.Warn("switching the radio off failed", "err", err)
+		return
+	}
+	slog.Info("radio off for the refresh, powering off afterwards")
+}
+
+func (c *cycle) decidePower() {
+	c.res.PowerOff = c.mayPowerOff()
+	if c.power.radioOff && !c.res.PowerOff { // staying on after all: keep the device reachable
+		if err := c.Network.RadioOn(); err != nil {
+			slog.Error("switching the radio back on failed", "err", err)
+		}
+	}
+}
+
+// save remembers what is on the panel now; shown is the refresh's error.
+func (c *cycle) save(frame render.Frame, calibrated bool, shown error) {
+	if shown == nil && c.res.Refreshed {
+		c.saved.LastHash = frame.Hash()
+		if calibrated {
+			c.saved.LastCalibration = c.now
+		}
+	}
+	if len(c.res.ModuleErrors) == 0 {
+		c.saved.Counter++
+	} else {
+		c.saved.Counter = 0
+	}
+	if err := state.Save(c.StateDir, c.saved); err != nil {
+		slog.Warn("saving state failed", "err", err)
+	}
+}
+
+// report logs the cycle and appends its timings to timings.csv.
+func (c *cycle) report() {
+	c.res.Timings.Total = time.Since(c.start)
+	t := c.res.Timings
+	slog.Info("cycle done", "boot", t.Boot, "modules", t.Modules, "render", t.Render, "display", t.Display,
+		"total", t.Total, "refreshed", c.res.Refreshed, "wake", c.res.Wake.Format(time.RFC3339), "power_off", c.res.PowerOff)
+	line := fmt.Sprintf("%s,%.2f,%.2f,%.2f,%.2f,%.2f,%v", c.now.Format(time.RFC3339),
+		t.Boot.Seconds(), t.Modules.Seconds(), t.Render.Seconds(), t.Display.Seconds(), t.Total.Seconds(), c.res.Refreshed)
+	if err := state.AppendTiming(c.StateDir, line); err != nil {
+		slog.Warn("writing timings failed", "err", err)
+	}
+}
+
+// wakingPanel is a display that initialises on its own time, if it can (epd.Preparer),
+// so that a cold panel is ready when the page is.
+type wakingPanel struct {
+	epd.Display
+	ready chan struct{} // closed when Prepare is over
+}
+
+func wake(d epd.Display) wakingPanel {
+	p := wakingPanel{d, make(chan struct{})}
+	go func() {
+		defer close(p.ready)
+		if prep, ok := d.(epd.Preparer); ok {
+			if err := prep.Prepare(); err != nil {
+				slog.Warn("panel init ahead of the refresh failed, retrying at refresh", "err", err)
+			}
+		}
+	}()
+	return p
+}
+
+// show refreshes the panel, after so many calibration cycles.
+func (p wakingPanel) show(f render.Frame, cleanCycles int) error {
+	<-p.ready
+	if cleanCycles > 0 {
+		if err := p.Clear(cleanCycles); err != nil {
+			return fmt.Errorf("calibration: %w", err)
+		}
+	}
+	return p.Show(f)
+}
+
+// release puts a panel woken ahead of time back to sleep when nothing is shown.
+func (p wakingPanel) release() {
+	<-p.ready
+	if prep, ok := p.Display.(epd.Preparer); ok {
+		if err := prep.Release(); err != nil {
+			slog.Warn("putting the prepared panel to sleep failed", "err", err)
+		}
+	}
+}
