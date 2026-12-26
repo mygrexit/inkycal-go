@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -323,7 +324,9 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 		if err != nil {
 			return nil, err
 		}
-		set.RRule(r)
+		if canRepeat(opt) {
+			set.RRule(r)
+		}
 	}
 	set.RDate(e.start)
 	for _, t := range e.rdates {
@@ -333,6 +336,36 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 		set.ExDate(t)
 	}
 	return set.Between(from.Add(-e.length()-time.Second), to, true), nil
+}
+
+// canRepeat is false for an hourly, minutely or secondly rule whose interval never meets its
+// BYHOUR, BYMINUTE or BYSECOND, e.g. every 24 hours from 08:00 with BYHOUR=9: rrule-go would
+// look for the next date for ever.
+func canRepeat(o *rrule.ROption) bool {
+	var unit int // seconds
+	switch o.Freq {
+	case rrule.HOURLY:
+		unit = 60 * 60
+	case rrule.MINUTELY:
+		unit = 60
+	case rrule.SECONDLY:
+		unit = 1
+	default:
+		return true
+	}
+	const day = 24 * 60 * 60
+	allows := func(by []int, v int) bool { return len(by) == 0 || slices.Contains(by, v) }
+	h, m, s := o.Dtstart.Clock()
+	at, step := h*60*60+m*60+s, max(o.Interval, 1)%day*unit
+	for range day / unit { // after that many steps the times of day repeat
+		if allows(o.Byhour, at/3600) &&
+			(o.Freq < rrule.MINUTELY || allows(o.Byminute, at/60%60)) && // for coarser rules they add times
+			(o.Freq < rrule.SECONDLY || allows(o.Bysecond, at%60)) {
+			return true
+		}
+		at = (at + step) % day
+	}
+	return false
 }
 
 // Parse returns events overlapping [from, to), sorted by start.

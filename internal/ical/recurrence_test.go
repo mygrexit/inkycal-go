@@ -169,3 +169,40 @@ func TestParseDuration(t *testing.T) {
 		t.Error("garbage accepted")
 	}
 }
+
+// A rule whose interval steps past its BYHOUR, BYMINUTE or BYSECOND for ever has no
+// date but DTSTART; looking for the next one must end.
+func TestImpossibleRuleEnds(t *testing.T) {
+	for _, c := range []struct{ rule, want string }{
+		{"FREQ=HOURLY;INTERVAL=24;BYHOUR=9", "12 Oct 08:00"},
+		{"FREQ=MINUTELY;INTERVAL=120;BYMINUTE=30", "12 Oct 08:00"},
+		{"FREQ=MINUTELY;INTERVAL=1440;BYHOUR=9", "12 Oct 08:00"},
+		{"FREQ=SECONDLY;INTERVAL=60;BYSECOND=30", "12 Oct 08:00"},
+		{"FREQ=HOURLY;INTERVAL=5;BYHOUR=9", "12 Oct 08:00, 13 Oct 09:00"},
+		{"FREQ=HOURLY;INTERVAL=24;BYMINUTE=30", "12 Oct 08:00, 12 Oct 08:30, 13 Oct 08:30"}, // BYMINUTE adds times here
+		{"FREQ=MINUTELY;INTERVAL=90;BYHOUR=9,11", "12 Oct 08:00, 12 Oct 09:30, 12 Oct 11:00, 13 Oct 09:30, 13 Oct 11:00"},
+	} {
+		start := time.Date(2026, 10, 12, 8, 0, 0, 0, testkit.Berlin(t))
+		got := make(chan string, 1)
+		go func() {
+			e := vevent{start: start, rrule: c.rule}
+			dates, err := e.occurrences(start, start.AddDate(0, 0, 2))
+			var out []string
+			for _, d := range dates {
+				out = append(out, d.Format("2 Jan 15:04"))
+			}
+			if err != nil {
+				out = append(out, err.Error())
+			}
+			got <- strings.Join(out, ", ")
+		}()
+		select {
+		case g := <-got:
+			if g != c.want {
+				t.Errorf("%s: %s, want %s", c.rule, g, c.want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: still looking for a date", c.rule)
+		}
+	}
+}
