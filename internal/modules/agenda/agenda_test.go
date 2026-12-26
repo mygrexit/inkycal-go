@@ -2,10 +2,8 @@ package agenda
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -62,32 +60,28 @@ func TestBuildItemsOrder(t *testing.T) {
 
 func TestLayoutNoOrphanHeaderAndRepeatHeader(t *testing.T) {
 	cv := render.NewCanvas(200, 100, render.FontDefault, 14)
-	lh := 10
 	items := []item{
 		{isDate: true, title: "D1"}, {title: "e1"}, {title: "e2"},
 		{isDate: true, title: "D2"}, {title: "e3"}, {title: "e4"},
 	}
 	// column height 40 → 4 lines per column, 2 columns
-	rows := layout(items, cv, lh, 40, 2, 1000)
-	var got []string
-	for _, r := range rows {
-		got = append(got, r.title+"@"+string(rune('0'+r.col)))
+	columns := func(items []item) string {
+		var got []string
+		for _, r := range layout(items, cv, 10, 40, 2, 1000) {
+			got = append(got, fmt.Sprintf("%s@%d", r.title, r.col))
+		}
+		return strings.Join(got, "|")
 	}
 	// D2 would land on line 4 of column 0 with its event below the edge → moves to column 1
 	want := "D1@0|e1@0|e2@0|D2@1|e3@1|e4@1"
-	if strings.Join(got, "|") != want {
-		t.Errorf("got %s want %s", strings.Join(got, "|"), want)
+	if got := columns(items); got != want {
+		t.Errorf("got %s want %s", got, want)
 	}
 
 	items = []item{{isDate: true, title: "D1"}, {title: "e1"}, {title: "e2"}, {title: "e3"}, {title: "e4"}}
-	rows = layout(items, cv, lh, 40, 2, 1000)
-	got = nil
-	for _, r := range rows {
-		got = append(got, r.title+"@"+string(rune('0'+r.col)))
-	}
 	want = "D1@0|e1@0|e2@0|e3@0|D1@1|e4@1" // header repeated at the top of column 1
-	if strings.Join(got, "|") != want {
-		t.Errorf("got %s want %s", strings.Join(got, "|"), want)
+	if got := columns(items); got != want {
+		t.Errorf("got %s want %s", got, want)
 	}
 }
 
@@ -132,9 +126,7 @@ func TestNewValidatesColumns(t *testing.T) {
 
 func TestGenerate(t *testing.T) {
 	loc := testkit.Berlin(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(ics))
-	}))
+	srv := httptest.NewServer(testkit.Answer(ics))
 	defer srv.Close()
 	c := config.Common{Size: [2]int{480, 300}, PaddingX: 10, PaddingY: 10, FontSize: 14, Language: "de"}
 	m, err := Def.New(c, json.RawMessage(`{"ical_urls":"`+srv.URL+`"}`))
@@ -142,7 +134,7 @@ func TestGenerate(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := &modules.Env{Now: time.Date(2026, 10, 10, 8, 0, 0, 0, loc), Loc: loc, Fetch: fetch.New(t.TempDir())}
-	cv, err := m.Generate(context.Background(), env)
+	cv, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +166,7 @@ func drawAgenda(t *testing.T, w, h, fontSize int, events ...string) *render.Canv
 	if err != nil {
 		t.Fatal(err)
 	}
-	cv, err := m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 10, 8, 0, 0, 0, loc), Loc: loc})
+	cv, err := m.Generate(t.Context(), &modules.Env{Now: time.Date(2026, 10, 10, 8, 0, 0, 0, loc), Loc: loc})
 	if err != nil {
 		t.Fatal(err)
 	}

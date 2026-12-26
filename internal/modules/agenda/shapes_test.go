@@ -1,9 +1,7 @@
 package agenda
 
 import (
-	"context"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -18,7 +16,7 @@ import (
 
 func TestShapes(t *testing.T) {
 	loc := testkit.Berlin(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(ics)) }))
+	srv := httptest.NewServer(testkit.Answer(ics))
 	t.Cleanup(srv.Close)
 	for name, cfg := range map[string]string{
 		"events":      `{"ical_urls":"` + srv.URL + `"}`,
@@ -31,7 +29,7 @@ func TestShapes(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 10, 8, 0, 0, 0, loc), Loc: loc, Fetch: fetch.New("")})
+				return m.Generate(t.Context(), &modules.Env{Now: time.Date(2026, 10, 10, 8, 0, 0, 0, loc), Loc: loc, Fetch: fetch.New("")})
 			})
 		})
 	}
