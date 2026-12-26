@@ -9,6 +9,7 @@ package problem
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net"
 	"net/http"
@@ -90,22 +91,20 @@ func Classify(err error) Kind {
 	if k := kindOf(err); k != Unknown {
 		return k
 	}
-	switch u := err.(type) {
-	case interface{ Unwrap() []error }:
-		for _, e := range u.Unwrap() {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
 			if k := Classify(e); k != Unknown {
 				return k
 			}
 		}
-	case interface{ Unwrap() error }:
-		return Classify(u.Unwrap())
 	}
-	return Unknown
+	return Classify(errors.Unwrap(err))
 }
 
-// kindOf is the kind of err itself, not of what it wraps.
-func kindOf(err error) Kind {
-	switch e := err.(type) {
+// kindOf is the kind of one error of the tree, not of what it wraps; hence any, which
+// errors.Is and errors.As do not take.
+func kindOf(node any) Kind {
+	switch e := node.(type) {
 	case *marked:
 		return e.kind
 	case *fetch.StatusError:
@@ -128,13 +127,13 @@ func kindOf(err error) Kind {
 			return NotFound
 		}
 	}
-	switch {
-	case err == context.DeadlineExceeded:
+	switch node {
+	case context.DeadlineExceeded:
 		return Timeout
-	case err == fs.ErrNotExist:
+	case fs.ErrNotExist:
 		return NotFound
 	}
-	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+	if e, ok := node.(net.Error); ok && e.Timeout() {
 		return Timeout
 	}
 	return Unknown

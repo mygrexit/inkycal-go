@@ -22,6 +22,7 @@ import (
 	"inkycal/internal/modules/todoist"
 	"inkycal/internal/modules/weather"
 	"inkycal/internal/problem"
+	"inkycal/internal/testkit"
 )
 
 // The kinds come from the real producers, not from hand-written messages: a producer
@@ -78,7 +79,7 @@ func load(t *testing.T, body string) *config.Settings {
 
 func get(t *testing.T, h http.HandlerFunc) error {
 	t.Helper()
-	_, err := client().Get(context.Background(), server(t, h).URL+"/x?key=SECRET", nil)
+	_, err := client().Get(t.Context(), server(t, h).URL+"/x?key=SECRET", nil)
 	return err
 }
 
@@ -99,28 +100,28 @@ func TestClassifyRealProducers(t *testing.T) {
 		{"HTTP 503", func(t *testing.T) error { return get(t, status(503, "down")) }, problem.Unavailable},
 		{"HTTP 429", func(t *testing.T) error { return get(t, status(429, "slow down")) }, problem.Unavailable},
 		{"connection refused", func(t *testing.T) error {
-			_, err := client().Get(context.Background(), closed.URL, nil)
+			_, err := client().Get(t.Context(), closed.URL, nil)
 			return err
 		}, problem.Offline},
 		{"timeout", func(t *testing.T) error {
 			srv := server(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
-			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 			defer cancel()
 			_, err := client().Get(ctx, srv.URL, nil)
 			return err
 		}, problem.Timeout},
 		{"response is not JSON", func(t *testing.T) error {
 			var v struct{}
-			_, err := client().GetJSON(context.Background(), server(t, status(200, "<html>")).URL, nil, &v)
+			_, err := client().GetJSON(t.Context(), server(t, status(200, "<html>")).URL, nil, &v)
 			return err
 		}, problem.BadResponse},
 		{"calendar address returns a web page", func(t *testing.T) error {
 			srv := server(t, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/html")
-				w.Write([]byte("<!doctype html><html><body>Sign in</body></html>"))
+				testkit.Reply(w, "<!doctype html><html><body>Sign in</body></html>")
 			})
 			now := time.Now()
-			_, _, err := ical.Load(context.Background(), client(), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
+			_, _, err := ical.Load(t.Context(), client(), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
 			return err
 		}, problem.NotCalendar},
 		{"Open-Meteo without a place", func(t *testing.T) error {
@@ -144,7 +145,7 @@ func TestClassifyRealProducers(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = m.Generate(context.Background(), &modules.Env{Now: time.Now(), Loc: time.UTC})
+			_, err = m.Generate(t.Context(), &modules.Env{Now: time.Now(), Loc: time.UTC})
 			return err
 		}, problem.NotFound},
 		{"tile smaller than the module needs", func(t *testing.T) error {
@@ -170,15 +171,15 @@ func TestClassifyRealProducers(t *testing.T) {
 		}, problem.Placement},
 		{"two calendars: 401 first, a web page second", func(t *testing.T) error {
 			denied := server(t, status(401, "Unauthorized"))
-			page := server(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("<!doctype html><html></html>")) })
+			page := server(t, func(w http.ResponseWriter, r *http.Request) { testkit.Reply(w, "<!doctype html><html></html>") })
 			now := time.Now()
-			_, _, err := ical.Load(context.Background(), client(), []string{denied.URL, page.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
+			_, _, err := ical.Load(t.Context(), client(), []string{denied.URL, page.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
 			return err
 		}, problem.Denied},
 		{"calendar address returns plain text", func(t *testing.T) error {
-			srv := server(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("hello")) })
+			srv := server(t, func(w http.ResponseWriter, r *http.Request) { testkit.Reply(w, "hello") })
 			now := time.Now()
-			_, _, err := ical.Load(context.Background(), client(), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
+			_, _, err := ical.Load(t.Context(), client(), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
 			return err
 		}, problem.BadResponse},
 		{"Fullweather without a place", func(t *testing.T) error {
