@@ -16,8 +16,10 @@ import (
 	"github.com/mmcdole/gofeed"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 	"inkycal/internal/testkit"
 )
@@ -288,5 +290,15 @@ func TestUnreadableFeedKeepsItsAddressSecret(t *testing.T) {
 	_, _, err := fetchEntries(context.Background(), fetch.New(""), []string{srv.URL + "/rss?token=SECRET"})
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("err = %v, want one without the token", err)
+	}
+}
+
+// A web page in place of the feed (a login page, the address of the site itself) gets advice
+// on the panel and in the builder.
+func TestAnswerThatIsNoFeedIsABadResponse(t *testing.T) {
+	fc := fetchtest.Client(t, testkit.Answer("<html><body>Please log in</body></html>"))
+	_, _, err := fetchEntries(t.Context(), fc, []string{"https://example.com/rss"})
+	if got := problem.Classify(err); got != problem.BadResponse {
+		t.Errorf("%v is %v, want %v", err, got, problem.BadResponse)
 	}
 }

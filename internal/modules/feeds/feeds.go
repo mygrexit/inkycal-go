@@ -19,6 +19,7 @@ import (
 	"inkycal/internal/config"
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
@@ -116,7 +117,7 @@ func fetchEntries(ctx context.Context, fc *fetch.Client, urls []string) ([]item,
 		}
 		feed, err := parser.Parse(bytes.NewReader(res.Body))
 		if err != nil {
-			errs = append(errs, fmt.Errorf("parse %s: %w", fetch.Redact(u), err))
+			errs = append(errs, problem.Mark(problem.BadResponse, fmt.Errorf("parse %s: %w", fetch.Redact(u), err)))
 			continue
 		}
 		ok++
