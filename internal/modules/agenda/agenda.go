@@ -136,7 +136,7 @@ func (a *Agenda) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 
 	y, m, d := env.Now.Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, env.Loc)
-	events, stale, err := ical.Load(ctx, env.Fetch, a.s.ICalURLs, a.s.ICalFiles, today, today.AddDate(0, 0, days-1), env.Loc)
+	events, stale, err := ical.Load(ctx, env.Fetch, a.s.ICalURLs, a.s.ICalFiles, today, today.AddDate(0, 0, days), env.Loc)
 	if err != nil {
 		return nil, err
 	}

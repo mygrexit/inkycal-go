@@ -171,3 +171,11 @@ func TestWrappedTitleIsDrawnToItsLastLine(t *testing.T) {
 		}
 	}
 }
+
+// Nobody may read the last date on the tile as a free day when it is not.
+func TestLastListedDayHasItsEvents(t *testing.T) {
+	// 63 px are three lines of 14 px text: the 10th, 11th and 12th when nothing is on.
+	if samePicture(drawAgenda(t, 400, 63, 14), drawAgenda(t, 400, 63, 14, "12T090000 Zahnarzt")) {
+		t.Error("an event on the third day changes nothing")
+	}
+}
