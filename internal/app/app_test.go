@@ -210,6 +210,66 @@ func TestClockSync(t *testing.T) {
 	}
 }
 
+// lateServer is a pisugar-server that is still starting: its first commands fail. Then the RTC
+// sets the clock.
+type lateServer struct {
+	*fakePiSugar
+	failing int
+	clock   *testClock
+	rtc     time.Time
+}
+
+func (p *lateServer) RTCToPi(context.Context) error {
+	if p.failing > 0 {
+		p.failing--
+		return errors.New("connection refused")
+	}
+	p.clock.set(p.rtc)
+	return nil
+}
+
+// Without NTP the system clock starts with the time of the last shutdown. An alarm planned
+// with it may have passed in RTC time: the PiSugar would sleep until the next day.
+func TestAlarmWaitsForTheClockFromTheRTC(t *testing.T) {
+	o, _, p, _ := testOptions(t, "Dot")
+	clk := &testClock{t: time.Date(2026, 10, 10, 10, 1, 30, 0, time.UTC)}
+	o.Now = clk.now
+	o.PiSugar = &lateServer{fakePiSugar: p, failing: 1, clock: clk, rtc: time.Date(2026, 10, 10, 11, 0, 20, 0, time.UTC)}
+	res, err := RunCycle(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC); !p.alarms[0].Equal(want) || !res.Wake.Equal(want) {
+		t.Errorf("woken at 11:00:20, alarm at %s, planned %s, want 12:00", p.alarms[0], res.Wake)
+	}
+}
+
+// syncingNetwork brings the time with the network, as timesyncd does.
+type syncingNetwork struct {
+	fakeNetwork
+	sync func()
+}
+
+func (n *syncingNetwork) Wait(context.Context, time.Duration) bool { n.sync(); return true }
+
+// The RTC restarts in 2000 after an empty battery. NTP corrects the clock while the cycle waits
+// for the network: the page and the next update follow the right time.
+func TestPageFollowsNTPDuringNetworkWait(t *testing.T) {
+	o, _, _, s := testOptions(t, "Dot")
+	drawn := &drawTimes{}
+	right := time.Date(2026, 10, 10, 6, 5, 0, 0, time.UTC)
+	clk := &testClock{t: time.Date(2000, 1, 1, 0, 0, 30, 0, time.UTC)}
+	o.Now, o.Registry, o.Settings.UpdateTimes = clk.now, drawn.registry(), config.StringList{"06:00"}
+	o.Network = &syncingNetwork{sync: func() { clk.set(right); s.synced = true }}
+	res, err := RunCycle(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := drawn.all(); len(got) != 1 || !got[0].Equal(right) || !res.Wake.Equal(right.Add(24*time.Hour-5*time.Minute)) {
+		t.Errorf("page drawn for %v, next update %s", got, res.Wake)
+	}
+}
+
 func TestCalibration(t *testing.T) {
 	o, d, _, _ := testOptions(t, "Dot")
 	o.Settings.CalibrationHours = []int{10}
@@ -368,6 +428,8 @@ func (c *testClock) now() time.Time {
 	defer c.mu.Unlock()
 	return c.t
 }
+
+func (c *testClock) set(t time.Time) { c.mu.Lock(); c.t = t; c.mu.Unlock() }
 
 func (c *testClock) advance(d time.Duration) {
 	c.mu.Lock()

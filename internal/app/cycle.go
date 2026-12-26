@@ -26,6 +26,7 @@ type cycle struct {
 	start    time.Time
 	now      time.Time // the time the page is drawn for
 	saved    state.State
+	clockSet bool // by NTP or the RTC
 	alarmSet bool // the RTC will wake the device again
 	radioOff bool // for the refresh, because the device powers off afterwards
 	res      Result
@@ -36,11 +37,13 @@ type cycle struct {
 // Every second awake costs battery, so what can overlap does: the panel initialises while
 // the network comes up and the modules fetch, and the RTC is set while the panel refreshes.
 func RunCycle(ctx context.Context, o *Options) (Result, error) {
-	c := begin(ctx, o)
+	c := &cycle{Options: o, start: time.Now(), saved: o.loadState()}
+	c.res.Timings.Boot = o.System.Uptime()
 	panel := wake(o.Display)
 	if o.Network != nil {
 		waitForNetwork(ctx, o.Network)
 	}
+	c.readClock(ctx) // after the wait: the network may have brought the time
 	frame, err := c.draw(ctx)
 	if err != nil {
 		panel.release()
@@ -76,18 +79,21 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	return c.res, err
 }
 
-// begin sets the clock, plans the next update and loads the state.
-func begin(ctx context.Context, o *Options) *cycle {
-	c := &cycle{Options: o, start: time.Now(), res: Result{Timings: Timings{Boot: o.System.Uptime()}}}
-	if o.PiSugar != nil && !o.System.NTPSynced() {
-		if err := o.PiSugar.RTCToPi(ctx); err != nil {
-			slog.Warn("rtc → system clock failed", "err", err)
+// readClock takes the time for the page and the next update. Until NTP has set the clock,
+// it comes from the PiSugar's RTC: a Pi starts with the time of its last shutdown.
+func (c *cycle) readClock(ctx context.Context) {
+	if c.PiSugar != nil && !c.clockSet {
+		c.clockSet = c.System.NTPSynced()
+		if !c.clockSet {
+			err := c.PiSugar.RTCToPi(ctx)
+			if err != nil {
+				slog.Warn("rtc → system clock failed", "err", err)
+			}
+			c.clockSet = err == nil
 		}
 	}
-	c.now = o.Now().In(o.Loc)
-	c.res.Wake = nextWake(o.Settings, c.now)
-	c.saved = o.loadState()
-	return c
+	c.now = c.Now().In(c.Loc)
+	c.res.Wake = nextWake(c.Settings, c.now)
 }
 
 func (o *Options) loadState() state.State {
@@ -159,6 +165,9 @@ func (c *cycle) cleanCycles() int {
 func (c *cycle) setAlarm(ctx context.Context) {
 	if c.PiSugar == nil {
 		return
+	}
+	if !c.clockSet { // pisugar-server may be up by now, and the alarm needs the right time
+		c.readClock(ctx)
 	}
 	if c.System.NTPSynced() {
 		if err := c.PiSugar.PiToRTC(ctx); err != nil {
