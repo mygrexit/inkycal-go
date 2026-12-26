@@ -2,8 +2,8 @@ package image
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
+	"fmt"
 	goimage "image"
 	"image/color"
 	"image/png"
@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,12 +30,7 @@ import (
 
 func mustCommon(t *testing.T, w, h int) config.Common {
 	t.Helper()
-	raw := `{"size":[` + strconv.Itoa(w+80) + `,` + strconv.Itoa(h+40) + `],"padding_x":40,"padding_y":20,"fontsize":22,"language":"de"}`
-	c, err := config.ParseCommon(json.RawMessage(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
+	return modulestest.Common(t, fmt.Sprintf(`{"size":[%d,%d],"padding_x":40,"padding_y":20,"fontsize":22,"language":"de"}`, w+80, h+40))
 }
 
 // scene paints a landscape: sky gradient, red sun, layered hills, a tree — enough
@@ -73,20 +67,13 @@ func scene(w, h int) *goimage.RGBA {
 	return img
 }
 
-func pngBytes(t *testing.T, img goimage.Image) []byte {
+func pngFile(t *testing.T, img goimage.Image) string {
 	t.Helper()
-	var buf bytes.Buffer
+	var buf strings.Builder
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatal(err)
 	}
-	return buf.Bytes()
-}
-
-func writePNG(t *testing.T, path string, img goimage.Image) {
-	t.Helper()
-	if err := os.WriteFile(path, pngBytes(t, img), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	return buf.String()
 }
 
 func newEnv(t *testing.T) *modules.Env {
@@ -99,8 +86,8 @@ func newEnv(t *testing.T) *modules.Env {
 // inkBox returns the bounding box of all ink and whether any red was set.
 func inkBox(c *render.Canvas) (r goimage.Rectangle, red bool) {
 	first := true
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			b, col := c.InkAt(x, y)
 			red = red || col
 			if !b && !col {
@@ -225,9 +212,11 @@ func TestSlotWalksConsecutively(t *testing.T) {
 func TestSlideFilesFilterAndSort(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []string{"b.JPG", "a.png", "c.webp", "notes.txt", ".hidden.png", "d.jpeg"} {
-		os.WriteFile(filepath.Join(dir, n), nil, 0o644)
+		testkit.WriteFile(t, filepath.Join(dir, n), "")
 	}
-	os.Mkdir(filepath.Join(dir, "sub.png"), 0o755)
+	if err := os.Mkdir(filepath.Join(dir, "sub.png"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	got, err := slideFiles(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -273,17 +262,17 @@ func TestPlaceCentresAndRespectsPalette(t *testing.T) {
 }
 
 func TestImageGenerateFromURLAndFile(t *testing.T) {
-	data := pngBytes(t, scene(120, 80))
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(data) }))
+	data := pngFile(t, scene(120, 80))
+	ts := httptest.NewServer(testkit.Answer(data))
 	defer ts.Close()
 	file := filepath.Join(t.TempDir(), "p.png")
-	os.WriteFile(file, data, 0o644)
+	testkit.WriteFile(t, file, data)
 	for _, path := range []string{ts.URL + "/p.png", file} {
 		m, err := ImageDef.New(mustCommon(t, 904, 140), json.RawMessage(`{"path":"`+path+`","palette":"bwr"}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := m.Generate(context.Background(), newEnv(t))
+		c, err := m.Generate(t.Context(), newEnv(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -296,20 +285,20 @@ func TestImageGenerateFromURLAndFile(t *testing.T) {
 	}
 	m, _ := ImageDef.New(mustCommon(t, 904, 140), json.RawMessage(`{"path":"`+ts.URL+`/missing","palette":"bw"}`))
 	ts.Config.Handler = http.NotFoundHandler()
-	if _, err := m.Generate(context.Background(), newEnv(t)); err == nil {
+	if _, err := m.Generate(t.Context(), newEnv(t)); err == nil {
 		t.Fatal("404: want error")
 	}
 }
 
 func TestSlideshowGenerate(t *testing.T) {
 	dir := t.TempDir()
-	writePNG(t, filepath.Join(dir, "1.png"), scene(90, 60))
+	testkit.WriteFile(t, filepath.Join(dir, "1.png"), pngFile(t, scene(90, 60)))
 	// The second slide is solid black, so the two are easy to tell apart.
 	black := goimage.NewRGBA(goimage.Rect(0, 0, 60, 60))
 	for i := 3; i < len(black.Pix); i += 4 {
 		black.Pix[i] = 255
 	}
-	writePNG(t, filepath.Join(dir, "2.png"), black)
+	testkit.WriteFile(t, filepath.Join(dir, "2.png"), pngFile(t, black))
 	m, err := SlideshowDef.New(mustCommon(t, 300, 300), json.RawMessage(`{"path":"`+dir+`","palette":"bw","interval":60}`))
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +307,7 @@ func TestSlideshowGenerate(t *testing.T) {
 	seen := map[bool]bool{}
 	for h := 6; h < 8; h++ {
 		env.Now = time.Date(2026, 10, 13, h, 0, 0, 0, time.UTC)
-		c, err := m.Generate(context.Background(), env)
+		c, err := m.Generate(t.Context(), env)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -329,31 +318,34 @@ func TestSlideshowGenerate(t *testing.T) {
 		t.Fatal("consecutive hours showed the same slide")
 	}
 	empty, _ := SlideshowDef.New(mustCommon(t, 300, 300), json.RawMessage(`{"path":"`+t.TempDir()+`","palette":"bw"}`))
-	if _, err := empty.Generate(context.Background(), env); err == nil {
+	if _, err := empty.Generate(t.Context(), env); err == nil {
 		t.Fatal("empty folder: want error")
 	}
 }
 
 func TestServerGenerateGetAndPost(t *testing.T) {
 	var gotQuery, gotBody, gotMethod string
-	data := pngBytes(t, scene(904, 140))
+	data := pngFile(t, scene(904, 140))
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotQuery = r.Method, r.URL.RawQuery
-		b, _ := io.ReadAll(r.Body)
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
 		gotBody = string(b)
-		w.Write(data)
+		testkit.Reply(w, data)
 	}))
 	defer ts.Close()
 	c := mustCommon(t, 904, 140)
 	m, _ := ServerDef.New(c, json.RawMessage(`{"path":"`+ts.URL+`/panel?width={width}&height={height}","palette":"bw","path_body":"","dither":false}`))
-	if _, err := m.Generate(context.Background(), newEnv(t)); err != nil {
+	if _, err := m.Generate(t.Context(), newEnv(t)); err != nil {
 		t.Fatal(err)
 	}
 	if gotMethod != http.MethodGet || gotQuery != "width=904&height=140" {
 		t.Fatalf("GET: %s %q", gotMethod, gotQuery)
 	}
 	m, _ = ServerDef.New(c, json.RawMessage(`{"path":"`+ts.URL+`/panel","palette":"bwr","path_body":"https://a/x.ics,https://b/y.ics","dither":true}`))
-	out, err := m.Generate(context.Background(), newEnv(t))
+	out, err := m.Generate(t.Context(), newEnv(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,24 +377,24 @@ func TestPictures(t *testing.T) {
 
 // Offline, a POSTed image comes from the cache like a fetched one: the panel keeps it.
 func TestServerPostFallsBackToCache(t *testing.T) {
-	data := pngBytes(t, scene(904, 140))
+	data := pngFile(t, scene(904, 140))
 	down := false
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.Write(data)
+		testkit.Reply(w, data)
 	}))
 	defer ts.Close()
 	m, _ := ServerDef.New(mustCommon(t, 904, 140), json.RawMessage(`{"path":"`+ts.URL+`/panel","palette":"bw","path_body":"https://a/x.ics"}`))
 	env := newEnv(t)
 	env.Fetch.Backoff = time.Millisecond
-	if _, err := m.Generate(context.Background(), env); err != nil {
+	if _, err := m.Generate(t.Context(), env); err != nil {
 		t.Fatal(err)
 	}
 	down = true
-	if _, err := m.Generate(context.Background(), env); err != nil || !env.Stale {
+	if _, err := m.Generate(t.Context(), env); err != nil || !env.Stale {
 		t.Errorf("server down: err %v stale %v, want the cached image", err, env.Stale)
 	}
 }

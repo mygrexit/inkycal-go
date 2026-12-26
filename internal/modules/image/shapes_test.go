@@ -1,32 +1,26 @@
 package image
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"inkycal/internal/config"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 // The three picture modules at every tile shape: scaling, rotating, dithering and
 // palettes decide every pixel here.
 func TestShapes(t *testing.T) {
-	data := pngBytes(t, scene(320, 200))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.ServeContent(w, r, "p.png", time.Time{}, bytes.NewReader(data))
-	}))
+	srv := httptest.NewServer(testkit.Answer(pngFile(t, scene(320, 200))))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
-	writePNG(t, filepath.Join(dir, "1.png"), scene(90, 60))
-	writePNG(t, filepath.Join(dir, "2.png"), scene(60, 90))
+	testkit.WriteFile(t, filepath.Join(dir, "1.png"), pngFile(t, scene(90, 60)))
+	testkit.WriteFile(t, filepath.Join(dir, "2.png"), pngFile(t, scene(60, 90)))
 	for _, tc := range []struct {
 		name, config string
 		def          modules.Def
@@ -42,7 +36,7 @@ func TestShapes(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return m.Generate(context.Background(), newEnv(t))
+				return m.Generate(t.Context(), newEnv(t))
 			})
 		})
 	}

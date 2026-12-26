@@ -2,19 +2,17 @@ package picture
 
 import (
 	"bytes"
-	"context"
 	"image"
 	"image/color"
 	"image/png"
-	"net/http"
-	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"inkycal/internal/fetch"
 	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func solid(w, h int, c color.Color) *image.RGBA {
@@ -28,8 +26,8 @@ func solid(w, h int, c color.Color) *image.RGBA {
 }
 
 func count(c *render.Canvas) (black, colour int) {
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			b, col := c.InkAt(x, y)
 			if b {
 				black++
@@ -39,7 +37,7 @@ func count(c *render.Canvas) (black, colour int) {
 			}
 		}
 	}
-	return
+	return black, colour
 }
 
 func TestDrawMapsToPalette(t *testing.T) {
@@ -141,17 +139,20 @@ func TestFlattenMakesTransparencyWhite(t *testing.T) {
 }
 
 func TestLoadFromURLAndFile(t *testing.T) {
-	var buf bytes.Buffer
-	png.Encode(&buf, solid(3, 2, color.Black))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(buf.Bytes()) }))
-	defer srv.Close()
-	for _, url := range []string{srv.URL, strings.Replace(srv.URL, "http:", "Http:", 1)} {
-		img, _, err := Load(context.Background(), fetch.New(""), url+"/x.png")
+	var buf strings.Builder
+	if err := png.Encode(&buf, solid(3, 2, color.Black)); err != nil {
+		t.Fatal(err)
+	}
+	fc := fetchtest.Client(t, testkit.Answer(buf.String()))
+	file := filepath.Join(t.TempDir(), "x.png")
+	testkit.WriteFile(t, file, buf.String())
+	for _, src := range []string{"http://example.org/x.png", "Https://example.org/x.png", file} {
+		img, _, err := Load(t.Context(), fc, src)
 		if err != nil || img.Bounds().Dx() != 3 {
-			t.Fatalf("%s: %v %v", url, img, err)
+			t.Fatalf("%s: %v %v", src, img, err)
 		}
 	}
-	if _, _, err := Load(context.Background(), fetch.New(""), "/does/not/exist.png"); err == nil {
+	if _, _, err := Load(t.Context(), fc, "/does/not/exist.png"); err == nil {
 		t.Error("missing file must fail")
 	}
 	if _, err := Decode([]byte("nope")); err == nil {
