@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -165,6 +166,7 @@ func decode(data []byte, name string) (_ *Settings, badTheme, err error) {
 		Theme json.RawMessage `json:"theme"` // decoded on its own: a wrong type in it must not fail the page
 	}
 	f := file{Settings: &s}
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // Windows editors put a byte order mark first
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, nil, problem.Mark(problem.BadSetting, fmt.Errorf("%s: %w", name, err))
 	}

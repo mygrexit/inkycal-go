@@ -51,6 +51,13 @@ func TestLoadPythonSettings(t *testing.T) {
 	}
 }
 
+// Windows' Notepad puts a byte order mark in front of the file.
+func TestLoadWithByteOrderMark(t *testing.T) {
+	if _, err := Load(writeTemp(t, "\ufeff"+pythonSettings)); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestLoadRejectsBadOrientation(t *testing.T) {
 	if _, err := Load(writeTemp(t, `{"model":"x","orientation":90}`)); err == nil {
 		t.Fatal("expected error")
