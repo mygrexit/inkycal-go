@@ -10,11 +10,8 @@ var Meta = modules.Meta{
 	MinW: 300, MinH: 60,
 	Fields: []modules.Field{
 		{Key: "location", Label: "Place", Help: "Type your town and pick it from the list", Kind: modules.KindPlace, Required: true},
-		{Key: "provider", Label: "Weather service", Kind: modules.KindSelect, Options: []any{forecast.OpenMeteo, forecast.OpenWeatherMap},
-			Labels:  map[string]string{forecast.OpenMeteo: "Open-Meteo (free, no account)", forecast.OpenWeatherMap: "OpenWeatherMap (needs an API key)"},
-			Default: forecast.OpenMeteo, Advanced: true},
-		{Key: "api_key", Label: "OpenWeatherMap API key", Kind: modules.KindSecret, Required: true,
-			ShowIf: &modules.Cond{Key: "provider", Values: []any{forecast.OpenWeatherMap}}},
+		forecast.ProviderField,
+		forecast.APIKeyField,
 		{Key: "latitude", Label: "Latitude", Kind: modules.KindNumber, Required: true, Advanced: true,
 			ShowIf: &modules.Cond{Key: "provider", Values: []any{forecast.OpenMeteo}}},
 		{Key: "longitude", Label: "Longitude", Kind: modules.KindNumber, Required: true, Advanced: true,
