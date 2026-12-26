@@ -3,7 +3,7 @@ package todoist
 import "inkycal/internal/modules"
 
 var Meta = modules.Meta{
-	Name: "Todoist", Title: "Todoist", Description: "Open tasks as a two-column checklist, most urgent first.", Group: "calendar", Icon: "✅",
+	Name: "Todoist", Title: "Todoist", Description: "Open tasks as a two-column checklist, most urgent first.", Group: "calendar",
 	MinW: 120, MinH: 48,
 	Fields: []modules.Field{
 		{Key: "api_key", Label: "Todoist API token", Kind: modules.KindSecret, Required: true},

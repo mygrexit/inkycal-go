@@ -20,12 +20,8 @@ type Module struct {
 
 type rawConfig struct {
 	forecast.Settings
-	RoundTemperature config.FlexBool `json:"round_temperature"`
-	RoundWindspeed   config.FlexBool `json:"round_windspeed"`
-	ForecastInterval string          `json:"forecast_interval"`
-	Units            string          `json:"units"`
-	HourFormat       config.FlexInt  `json:"hour_format"`
-	UseBeaufort      config.FlexBool `json:"use_beaufort"`
+	Units      string         `json:"units"`
+	HourFormat config.FlexInt `json:"hour_format"`
 }
 
 var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Module, error) {

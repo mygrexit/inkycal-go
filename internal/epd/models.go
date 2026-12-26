@@ -39,7 +39,7 @@ const (
 // panel in black and white, see newEPD5in83bV2.
 var models = []model{
 	{"epd_4_in_2", "Waveshare 4.2″", 4.2, bw, 400, 300, "", onHAT(newEPD4in2)},
-	{"epd_4_in_2_colour", "Waveshare 4.2″ (B/C)", 4.2, bwr, 400, 300, "Colour models print red (B) or yellow (C): pick yours under Theme.", onHAT(newEPD4in2Colour)},
+	{"epd_4_in_2_colour", "Waveshare 4.2″ (B/C)", 4.2, bwr, 400, 300, "Colour models print red (B) or yellow (C): choose yours under Page.", onHAT(newEPD4in2Colour)},
 	{"epd_5_in_83", "Waveshare 5.83″ V1", 5.83, bw, 600, 448, hint5in83V1, onHAT(newEPD5in83)},
 	{"epd_5_in_83_colour", "Waveshare 5.83″ V1 (B/C)", 5.83, bwr, 600, 448, hint5in83V1, onHAT(newEPD5in83Colour)},
 	{"epd_5_in_83_V2", "Waveshare 5.83″ V2", 5.83, bw, 648, 480, hint5in83V2, onHAT(newEPD5in83V2)},

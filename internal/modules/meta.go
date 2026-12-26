@@ -50,7 +50,6 @@ type Meta struct {
 	Title       string  `json:"title"` // shown in the builder
 	Description string  `json:"description"`
 	Group       string  `json:"group"` // palette section: weather, calendar, info, pictures, custom
-	Icon        string  `json:"icon"`  // one emoji for the palette
 	MinW        int     `json:"min_w"` // inner pixels
 	MinH        int     `json:"min_h"`
 	Fields      []Field `json:"fields"`

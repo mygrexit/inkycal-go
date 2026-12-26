@@ -32,6 +32,7 @@ func TestCatalogMatchesRegistry(t *testing.T) {
 // Every key upstream's generator writes is editable in the builder, or listed here as
 // read by upstream only.
 var upstreamOnlyKeys = map[string]map[string]bool{
+	"Weather":     {"forecast_interval": true, "round_temperature": true, "round_windspeed": true, "use_beaufort": true},
 	"Fullweather": {"orientation": true, "keep_history": true, "font": true, "chart_title": true, "weekly_title": true, "icon_outline": true},
 }
 
@@ -69,13 +70,13 @@ func TestCatalogCoversUpstreamKeys(t *testing.T) {
 	}
 }
 
-// The builder groups the palette and shows an icon per module; format fields offer
-// options (rendered as examples) instead of token strings.
+// The builder groups the gallery; format fields offer options (rendered as examples)
+// instead of token strings.
 func TestCatalogIsFriendly(t *testing.T) {
 	groups := map[string]bool{"weather": true, "calendar": true, "info": true, "pictures": true}
 	for _, m := range Catalog {
-		if !groups[m.Group] || m.Icon == "" {
-			t.Errorf("%s: group %q icon %q", m.Name, m.Group, m.Icon)
+		if !groups[m.Group] {
+			t.Errorf("%s: group %q", m.Name, m.Group)
 		}
 		for _, f := range m.Fields {
 			if (f.Key == "date_format" || f.Key == "time_format") && (f.Kind != modules.KindSelect || len(f.Options) < 3 || !f.Custom) {

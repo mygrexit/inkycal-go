@@ -3,7 +3,7 @@ package textfile
 import "inkycal/internal/modules"
 
 var Meta = modules.Meta{
-	Name: "TextToDisplay", Title: "Text & notes", Description: "Your own text, a web address or a file — or one line per day.", Group: "info", Icon: "📝",
+	Name: "TextToDisplay", Title: "Text & notes", Description: "Your own text, a web address or a file — or one line per day.", Group: "info",
 	MinW: 100, MinH: 40,
 	Fields: []modules.Field{
 		{Key: "source", Label: "Where does the text come from?", Kind: modules.KindSelect, Options: []any{"text", "url", "file"},

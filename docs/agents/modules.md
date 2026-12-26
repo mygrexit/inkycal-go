@@ -1,6 +1,6 @@
 # Adding or changing a module
 
-- Write it as `var Def = modules.Define(Meta, build)` and add `Def` to `Defs` in `internal/app/registry.go`. Give it a `modules.Meta` (Group, Icon, MinW/MinH, Fields with Help).
+- Write it as `var Def = modules.Define(Meta, build)` and add `Def` to `Defs` in `internal/app/registry.go`. Give it a `modules.Meta` (Group, MinW/MinH, Fields with Help).
 - `Define` decodes the config, then `build` checks settings (`modules.Missing`, `modules.Bad`), then the minimum size. Never check size or decode by hand, and never put the module's name in an error (the caller adds the tile's).
 - Test with `modulestest.CheckMeta(t, Def)` (it also checks every Required field is enforced) and draw at every size with `modulestest.Shapes`.
 - Give a new module sample data in `gallerySamples` (`internal/builder/gallery_data_test.go`) and draw its picture for the builder's gallery: `INKYCAL_UPDATE_GOLDEN=1 go test -run Gallery ./internal/builder`. Look at `ui/tiles/<Name>.png` before you commit it.
