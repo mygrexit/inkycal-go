@@ -38,6 +38,7 @@ var uiFiles embed.FS
 const (
 	maxBody        = 1 << 20
 	previewTimeout = 20 * time.Second
+	lookupTimeout  = 15 * time.Second // place search, calendar test: with all their retries
 	freshFor       = 10 * time.Minute // live data in previews is at most this old
 )
 

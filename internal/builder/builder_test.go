@@ -474,6 +474,25 @@ func TestGeocode(t *testing.T) {
 	}
 }
 
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A place search that gets no answer ends after lookupTimeout, retries included.
+func TestGeocodeGivesUp(t *testing.T) {
+	s, _ := newTestServer(t, gridSettings)
+	s.cached.Attempts = 1
+	s.cached.HTTP.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if at, ok := r.Context().Deadline(); !ok || time.Until(at) > lookupTimeout {
+			t.Errorf("deadline in %v, want at most %v", time.Until(at), lookupTimeout)
+		}
+		return nil, context.DeadlineExceeded
+	})
+	if rec := do(t, s, "GET", "/api/geocode?q=Berlin", "", true); rec.Code != http.StatusBadGateway {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestCalendarTest(t *testing.T) {
 	ics := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:" + time.Now().Add(48*time.Hour).UTC().Format("20060102T150405Z") +
 		"\r\nDTEND:" + time.Now().Add(49*time.Hour).UTC().Format("20060102T150405Z") + "\r\nSUMMARY:Elternabend\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"

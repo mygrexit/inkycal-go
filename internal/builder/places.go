@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,7 +40,9 @@ func (s *Server) geocode(w http.ResponseWriter, r *http.Request) {
 			Admin1      string  `json:"admin1"`
 		} `json:"results"`
 	}
-	if _, err := s.cached.GetJSON(r.Context(), geocodeURL+"?"+v.Encode(), nil, &res); err != nil {
+	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
+	defer cancel()
+	if _, err := s.cached.GetJSON(ctx, geocodeURL+"?"+v.Encode(), nil, &res); err != nil {
 		http.Error(w, "place search failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}

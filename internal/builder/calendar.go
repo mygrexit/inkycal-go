@@ -38,7 +38,7 @@ func (s *Server) testCalendar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "send {\"url\": \"…\"}", http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
 	client := *s.live
 	client.NoStale = true // an old copy says nothing about the address
