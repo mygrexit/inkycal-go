@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -49,7 +48,7 @@ var SlideshowDef = modules.Define(SlideshowMeta, func(c config.Common, cfg slide
 	if cfg.Interval == 0 {
 		cfg.Interval = 1440
 	}
-	l, err := cfg.rawLook.parse(true)
+	l, err := cfg.parse(true)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +57,7 @@ var SlideshowDef = modules.Define(SlideshowMeta, func(c config.Common, cfg slide
 
 // slideFiles lists the folder's images (not recursive, no dot files) in name order.
 func slideFiles(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir) // sorted by name
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +69,6 @@ func slideFiles(dir string) ([]string, error) {
 		}
 		out = append(out, filepath.Join(dir, n))
 	}
-	sort.Strings(out)
 	return out, nil
 }
 

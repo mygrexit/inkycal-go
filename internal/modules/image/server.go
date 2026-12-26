@@ -37,7 +37,7 @@ var ServerDef = modules.Define(ServerMeta, func(c config.Common, cfg serverConfi
 	if cfg.Path = strings.TrimSpace(cfg.Path); cfg.Path == "" {
 		return nil, modules.Missing("path")
 	}
-	l, err := cfg.rawLook.parse(false) // Python: "Dither … Default is False."
+	l, err := cfg.parse(false) // Python: "Dither … Default is False."
 	if err != nil {
 		return nil, err
 	}
