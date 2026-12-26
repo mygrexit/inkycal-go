@@ -20,7 +20,9 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/picture"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 const common480 = `{"size":[480,320],"padding_x":10,"padding_y":10,"fontsize":14,"language":"de"}`
@@ -462,5 +464,22 @@ func TestGenerateFailsWithoutNetwork(t *testing.T) {
 	f.Attempts = 1
 	if _, err := m.Generate(context.Background(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: f}); err == nil {
 		t.Error("no error without network")
+	}
+}
+
+// The newest comic can be an interactive one without an image.
+func TestAnswerWithoutAComicIsABadResponse(t *testing.T) {
+	for body, want := range map[string]string{
+		`{}`: "https://xkcd.com/info.0.json: no comic number",
+		`{"num":3310,"img":"https://imgs.xkcd.com/comics/"}`: "xkcd 3310 has no image (interactive comic?)",
+	} {
+		m, err := Def.New(modulestest.Common(t, common480), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Generate(t.Context(), &modules.Env{Loc: time.UTC, Fetch: fetchtest.Client(t, testkit.Answer(body))})
+		if err == nil || err.Error() != want || problem.Classify(err) != problem.BadResponse {
+			t.Errorf("%v (kind %v), want %q as a bad response", err, problem.Classify(err), want)
+		}
 	}
 }

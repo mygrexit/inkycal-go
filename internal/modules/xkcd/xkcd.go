@@ -20,6 +20,7 @@ import (
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
 	"inkycal/internal/picture"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
@@ -130,7 +131,7 @@ func getComic(ctx context.Context, f *fetch.Client, num int) (comic, bool, error
 		return comic{}, false, err
 	}
 	if c.Num <= 0 {
-		return comic{}, stale, fmt.Errorf("%s: no comic number", url)
+		return comic{}, stale, problem.Mark(problem.BadResponse, fmt.Errorf("%s: no comic number", url))
 	}
 	return c, stale, nil
 }
@@ -150,7 +151,7 @@ func retinaURL(img string) string {
 // The _2x image is only worth its bigger download when the comic is shown large.
 func loadImage(ctx context.Context, f *fetch.Client, c comic, large bool) (image.Image, int, bool, error) {
 	if c.Img == "" || strings.HasSuffix(c.Img, "/comics/") {
-		return nil, 0, false, fmt.Errorf("xkcd %d has no image (interactive comic?)", c.Num)
+		return nil, 0, false, problem.Mark(problem.BadResponse, fmt.Errorf("xkcd %d has no image (interactive comic?)", c.Num))
 	}
 	if u := retinaURL(c.Img); large && u != "" {
 		img, stale, err := picture.Load(ctx, f, u)
