@@ -387,6 +387,30 @@ func TestTokenIsKeptAcrossRestarts(t *testing.T) {
 	}
 }
 
+// Every place search and test address leaves an answer in the cache, on a computer
+// without a panel nothing else removes them.
+func TestStartRemovesOldAnswers(t *testing.T) {
+	dir := t.TempDir()
+	cache := filepath.Join(dir, "http")
+	if err := os.Mkdir(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, age := range map[string]time.Duration{"old": 15 * 24 * time.Hour, "recent": 13 * 24 * time.Hour} {
+		testkit.WriteFile(t, filepath.Join(cache, name), "x")
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(filepath.Join(cache, name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := New(Config{SettingsPath: filepath.Join(dir, "settings.json"), StateDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	left, err := os.ReadDir(cache)
+	if err != nil || len(left) != 1 || left[0].Name() != "recent" {
+		t.Errorf("cache after start: %v %v", left, err)
+	}
+}
+
 func TestCatalogFormatExamples(t *testing.T) {
 	s, _ := newTestServer(t, gridSettings)
 	s.cfg.Catalog = []modules.Meta{{Name: "Dot", Title: "Dot", Fields: []modules.Field{

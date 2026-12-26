@@ -82,6 +82,7 @@ func New(cfg Config) (*Server, error) {
 	cache := filepath.Join(cfg.StateDir, "http")
 	s.cached, s.live = fetch.New(cache), fetch.New(cache)
 	s.cached.FreshFor = freshFor
+	s.cached.Prune(14 * 24 * time.Hour) // as the panel does after each update
 	return s, nil
 }
 
