@@ -53,9 +53,7 @@ func newTestServer(t *testing.T, settings string) (*Server, string) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
 	if settings != "" {
-		if err := os.WriteFile(path, []byte(settings), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		testkit.WriteFile(t, path, settings)
 	}
 	s, err := New(Config{
 		SettingsPath: path,
@@ -74,7 +72,7 @@ func newTestServer(t *testing.T, settings string) (*Server, string) {
 
 func do(t *testing.T, s *Server, method, path, body string, token bool) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	if token {
 		req.Header.Set("X-Inkycal-Token", s.Token())
 	}
@@ -97,7 +95,7 @@ func TestAPINeedsToken(t *testing.T) {
 			t.Errorf("%s without token: %d", p, rec.Code)
 		}
 	}
-	req := httptest.NewRequest("GET", "/api/catalog", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/api/catalog", nil)
 	req.Header.Set("X-Inkycal-Token", "wrong")
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -175,6 +173,57 @@ func TestSettingsRejectsInvalid(t *testing.T) {
 	}
 }
 
+// The builder shows the text of an error answer as it is, so each one is a plain line that
+// says what is wrong; everything else is JSON.
+func TestAnswers(t *testing.T) {
+	const plain, jsonType = "text/plain; charset=utf-8", "application/json"
+	s, path := newTestServer(t, gridSettings)
+	font, err := os.ReadFile("../render/testdata/ascii.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+		contentType, want  string // want is the whole answer
+	}{
+		{"GET", "/api/settings", "", 200, jsonType, gridSettings},
+		{"PUT", "/api/settings", gridSettings, 200, jsonType, `{"saved":"` + path + "\"}\n"},
+		{"PUT", "/api/settings", `{"model": "nope", "modules": []}`, 400, plain, "display model \"nope\" not supported\n"},
+		{"PUT", "/api/settings", strings.Repeat(" ", maxBody+1), 413, plain, "settings larger than 1 MiB\n"},
+		{"POST", "/api/preview", `{"model": "nope", "modules": []}`, 400, plain, "display model \"nope\" not supported\n"},
+		{"GET", "/api/fonts", "", 200, jsonType, "[]\n"},
+		{"PUT", "/api/fonts/a.ttf", string(font), 200, jsonType, `{"name":"a.ttf","path":"fonts/a.ttf","coverage":null}` + "\n"},
+		{"PUT", "/api/fonts/a.exe", "", 400, plain, "font name: letters, digits, . _ - and .ttf or .otf\n"},
+		{"PUT", "/api/fonts/a.ttf", "hello", 400, plain, "not a TrueType or OpenType font: sfnt: invalid bounds\n"},
+		{"PUT", "/api/fonts/a.ttf", strings.Repeat(" ", maxFont+1), 413, plain, "font larger than 5 MiB\n"},
+		{"GET", "/api/geocode?q=+", "", 400, plain, "type a place name\n"},
+		{"POST", "/api/test-calendar", "{}", 400, plain, "send {\"url\": \"…\"}\n"},
+		{"POST", "/api/test-calendar", "nonsense", 400, plain, "send {\"url\": \"…\"}\n"},
+	} {
+		rec := do(t, s, tc.method, tc.path, tc.body, true)
+		if rec.Code != tc.status || rec.Header().Get("Content-Type") != tc.contentType || rec.Body.String() != tc.want {
+			t.Errorf("%s %s %.40q:\n got %d %s %q\nwant %d %s %q", tc.method, tc.path, tc.body,
+				rec.Code, rec.Header().Get("Content-Type"), rec.Body, tc.status, tc.contentType, tc.want)
+		}
+	}
+	if rec := do(t, s, "GET", "/api/settings", "", false); rec.Code != 401 ||
+		rec.Body.String() != "missing or wrong token: open the address the builder printed\n" {
+		t.Errorf("no token: %d %q", rec.Code, rec.Body)
+	}
+
+	// settings.json cannot be read or replaced: a folder is in its place
+	if err := errors.Join(os.Remove(path), os.MkdirAll(filepath.Join(path, "x"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"GET", "PUT"} {
+		rec := do(t, s, method, "/api/settings", gridSettings, true)
+		if rec.Code != 500 || rec.Header().Get("Content-Type") != plain || !strings.Contains(rec.Body.String(), "settings.json") {
+			t.Errorf("%s: %d %s %q", method, rec.Code, rec.Header(), rec.Body)
+		}
+	}
+}
+
 func TestSettingsMissingFileStartsNew(t *testing.T) {
 	s, _ := newTestServer(t, "")
 	rec := do(t, s, "GET", "/api/settings", "", true)
@@ -235,16 +284,21 @@ func TestPreviewRendersPageAndReportsErrors(t *testing.T) {
 }
 
 // settings.json holds API keys: a save keeps the file's mode, and a new file and the
-// backup are readable by the owner only.
+// backup (also over an older, readable one) are readable by the owner only.
 func TestSaveKeepsSettingsPrivate(t *testing.T) {
-	s, path := newTestServer(t, gridSettings)
-	os.Chmod(path, 0o600)
-	if rec := do(t, s, "PUT", "/api/settings", gridSettings, true); rec.Code != http.StatusOK {
-		t.Fatalf("put: %d %s", rec.Code, rec.Body)
-	}
-	for _, p := range []string{path, path + ".bak"} {
-		if st, err := os.Stat(p); err != nil || st.Mode().Perm() != 0o600 {
-			t.Errorf("%s: mode %v err %v", p, st.Mode().Perm(), err)
+	for _, mode := range []os.FileMode{0o600, 0o640} {
+		s, path := newTestServer(t, gridSettings)
+		testkit.WriteFile(t, path+".bak", "older")
+		if err := errors.Join(os.Chmod(path, mode), os.Chmod(path+".bak", 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		if rec := do(t, s, "PUT", "/api/settings", gridSettings, true); rec.Code != http.StatusOK {
+			t.Fatalf("put: %d %s", rec.Code, rec.Body)
+		}
+		for p, want := range map[string]os.FileMode{path: mode, path + ".bak": 0o600} {
+			if st, err := os.Stat(p); err != nil || st.Mode().Perm() != want {
+				t.Errorf("%s: %v %v, want mode %v", p, st, err, want)
+			}
 		}
 	}
 	fresh, newPath := newTestServer(t, "")
@@ -287,7 +341,9 @@ func TestPreviewUsesThePanelsInks(t *testing.T) {
 	pixel := func(settings string) (r, g, b uint32) {
 		rec := do(t, s, "POST", "/api/preview", settings, true)
 		var got struct{ Image string }
-		json.Unmarshal(rec.Body.Bytes(), &got)
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%v: %s", err, rec.Body)
+		}
 		raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(got.Image, "data:image/png;base64,"))
 		img, err := png.Decode(bytes.NewReader(raw))
 		if err != nil {
@@ -317,8 +373,9 @@ func TestFontUploadAndList(t *testing.T) {
 	if rec := do(t, s, "PUT", "/api/fonts/My-Font_1.ttf", string(font), true); rec.Code != http.StatusOK {
 		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "fonts", "My-Font_1.ttf")); err != nil {
-		t.Fatalf("font not stored next to settings.json: %v", err)
+	// next to settings.json, and readable: fonts are no secret
+	if st, err := os.Stat(filepath.Join(filepath.Dir(path), "fonts", "My-Font_1.ttf")); err != nil || st.Mode().Perm() != 0o644 {
+		t.Fatalf("stored font: %v %v", st, err)
 	}
 	rec := do(t, s, "GET", "/api/fonts", "", true)
 	var list []struct {
@@ -420,7 +477,9 @@ func TestCatalogFormatExamples(t *testing.T) {
 	var got struct {
 		Examples map[string]map[string]string `json:"examples"`
 	}
-	json.Unmarshal(rec.Body.Bytes(), &got)
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
 	if got.Examples["de"]["ddd, D. MMM"] != "Di, 13. Okt" || got.Examples["en"]["D MMM"] != "13 Oct" {
 		t.Errorf("examples %v", got.Examples)
 	}
@@ -445,8 +504,8 @@ func TestGeocode(t *testing.T) {
 	var gotQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.RawQuery
-		w.Write([]byte(`{"results":[{"name":"Berlin","latitude":52.52,"longitude":13.41,"country":"Deutschland","country_code":"DE","admin1":"Berlin"},
-			{"name":"Berlin","latitude":44.47,"longitude":-71.18,"country":"United States","country_code":"US","admin1":"New Hampshire"}]}`))
+		testkit.Reply(w, `{"results":[{"name":"Berlin","latitude":52.52,"longitude":13.41,"country":"Deutschland","country_code":"DE","admin1":"Berlin"},
+			{"name":"Berlin","latitude":44.47,"longitude":-71.18,"country":"United States","country_code":"US","admin1":"New Hampshire"}]}`)
 	}))
 	defer srv.Close()
 	old := geocodeURL
@@ -504,9 +563,9 @@ func TestCalendarTest(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/good.ics":
-			w.Write([]byte(ics))
+			testkit.Reply(w, ics)
 		case "/login":
-			w.Write([]byte("<html><body>Please sign in</body></html>"))
+			testkit.Reply(w, "<html><body>Please sign in</body></html>")
 		default:
 			http.NotFound(w, r)
 		}
@@ -521,7 +580,9 @@ func TestCalendarTest(t *testing.T) {
 		Hint   string `json:"hint"`
 	}, body string) {
 		rec := do(t, s, "POST", "/api/test-calendar", `{"url":"`+srv.URL+path+`"}`, true)
-		json.Unmarshal(rec.Body.Bytes(), &res)
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("%v: %s", err, rec.Body)
+		}
 		return res, rec.Body.String()
 	}
 	if r, b := check("/good.ics?token=SECRET"); !r.OK || r.Events != 1 || len(r.Next) != 1 || r.Next[0].Title != "Elternabend" {
