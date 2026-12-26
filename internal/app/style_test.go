@@ -40,7 +40,7 @@ func styledOptions(t *testing.T, theme string, styles ...string) *Options {
 		if st != "" {
 			cfg += `,"style":` + st
 		}
-		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: i + 1, Name: "Word", Config: json.RawMessage(cfg + "}")})
+		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: config.FlexInt(i + 1), Name: "Word", Config: json.RawMessage(cfg + "}")})
 	}
 	return o
 }
@@ -113,7 +113,7 @@ func TestPageFontAndModuleOptOut(t *testing.T) {
 
 func same(a, b *render.Canvas, y0, y1 int) bool {
 	for y := y0; y < y1; y++ {
-		for x := 0; x < a.W; x++ {
+		for x := range a.W {
 			ab, ac := a.InkAt(x, y)
 			bb, bc := b.InkAt(x, y)
 			if ab != bb || ac != bc {

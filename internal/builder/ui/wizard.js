@@ -1,5 +1,6 @@
 // The first-run assistant: battery estimate, update schedules and templates.
 import { newTile, placeTile, innerOf } from "./tile.js";
+import { listOf } from "./form.js";
 
 // refreshSeconds: how long a full panel refresh takes (measured: 12.48″ colour 51 s).
 export function refreshSeconds(panel) {
@@ -42,15 +43,20 @@ export const SCHEDULES = [
 
 // wakesFor counts the updates per day of a settings file (for the battery estimate).
 export function wakesFor(settings) {
-  if (Array.isArray(settings.update_times) && settings.update_times.length) return settings.update_times.length;
-  return Math.max(1, Math.round(1440 / (Number(settings.update_interval) || 60)));
+  return listOf(settings.update_times).length || Math.max(1, Math.round(1440 / (Number(settings.update_interval) || 60)));
+}
+
+// toggleTime adds a time to the update times or takes it out; the rest stays, sorted.
+export function toggleTime(times, time) {
+  return times.includes(time) ? times.filter(t => t !== time) : [...times, time].sort();
 }
 
 // pickSchedule preselects the preset matching the settings, "keep" when none does
 // (a new file starts with once a day).
 export function pickSchedule(settings, isNew) {
   if (isNew) return "daily";
-  const hit = SCHEDULES.find(sc => sc.times && JSON.stringify(sc.times) === JSON.stringify(settings.update_times));
+  const times = String(listOf(settings.update_times));
+  const hit = SCHEDULES.find(sc => sc.times && String(sc.times) === times);
   return hit ? hit.id : "keep";
 }
 

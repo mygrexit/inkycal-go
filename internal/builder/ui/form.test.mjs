@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coerce, display, visible, missing, stripSecrets } from "./form.js";
+import { coerce, display, flag, typed, visible, missing, placeName, question, unprintable } from "./form.js";
 
 test("coerce keeps JSON types: numeric select options stay numbers", () => {
   const sel = { kind: "select", options: [24, 12] };
@@ -23,6 +23,33 @@ test("lists are one entry per line in the form and comma-separated in settings.j
   assert.equal(coerce({ kind: "text_list" }, ""), undefined);
 });
 
+test("a switch shows what the panel does: the default without a value, text like a boolean", () => {
+  const events = { key: "show_events", kind: "bool", default: true };
+  assert.equal(display(events, undefined), true);
+  assert.equal(display(events, false), false);
+  assert.equal(display(events, null), false); // as config.FlexBool reads it
+  assert.equal(display(events, "False"), false);
+  assert.equal(display({ kind: "bool" }, "True"), true);
+  assert.equal(display({ kind: "bool" }, undefined), false);
+  assert.equal(flag("False"), false);
+});
+
+test("an address keeps its own commas, two on one line stay two", () => {
+  const f = { kind: "url_list" };
+  const url = "https://abfall.example/ics?street=12&types=1,2,3";
+  assert.deepEqual(coerce(f, url), [url]);
+  assert.equal(display(f, [url]), url);
+  const typed = display(f, [url, "https://b.example/x.ics"]) + "\nhttps://c.example/y.ics"; // a third line added
+  assert.deepEqual(coerce(f, typed), [url, "https://b.example/x.ics", "https://c.example/y.ics"]);
+  assert.equal(coerce(f, "https://a.ics,https://b.ics, webcal://c.ics"), "https://a.ics, https://b.ics, webcal://c.ics");
+  assert.equal(coerce({ kind: "text_list" }, "AAPL, MSFT\nSAP"), "AAPL, MSFT, SAP");
+});
+
+test("typed fields report their change on the way out, choices at once", () => {
+  for (const kind of ["text", "secret", "url", "url_list", "text_list", "number", "multiline"]) assert.equal(typed({ kind }), true, kind);
+  for (const kind of ["bool", "select"]) assert.equal(typed({ kind }), false, kind);
+});
+
 test("visible honours show_if", () => {
   const f = { key: "url", show_if: { key: "source.type", values: ["json"] } };
   assert.equal(visible(f, { "source.type": "json" }), true);
@@ -40,9 +67,14 @@ test("missing lists required visible fields without a value", () => {
   assert.deepEqual(missing(meta, { api_key: "k", location: "Berlin" }), []);
 });
 
-test("stripSecrets blanks secret fields only", () => {
-  const meta = { fields: [{ key: "api_key", kind: "secret" }, { key: "location", kind: "text" }] };
-  assert.deepEqual(stripSecrets(meta, { api_key: "k", location: "B", size: [1, 2] }), { api_key: "", location: "B", size: [1, 2] });
+test("a weather tile without coordinates misses its place, whether that is required or not", () => {
+  const coordinates = ["latitude", "longitude"].map(key => ({ key, kind: "number", required: true, advanced: true }));
+  for (const required of [true, false]) {
+    const meta = { fields: [{ key: "location", kind: "place", required }, ...coordinates] };
+    assert.deepEqual(missing(meta, {}), ["location", "latitude", "longitude"]);
+    assert.deepEqual(missing(meta, { location: "Berlin" }), ["location", "latitude", "longitude"]);
+    assert.deepEqual(missing(meta, { location: "Berlin", latitude: 52.5, longitude: 13.4 }), []);
+  }
 });
 
 test("partition puts advanced fields behind More options", async () => {
@@ -79,9 +111,44 @@ test("normalize keeps upstream weather on OpenWeatherMap", async () => {
   assert.equal(normalize("Fullweather", { latitude: 1 }).provider, "open-meteo");
 });
 
+test("normalize shows a picture without a palette as the panel draws it: black and white", async () => {
+  const { normalize } = await import("./form.js");
+  for (const name of ["Inkyimage", "Slideshow", "Inkyserver"]) {
+    assert.equal(normalize(name, { path: "/a.png" }).palette, "bw");
+    assert.equal(normalize(name, { path: "/a.png", palette: "bwr" }).palette, "bwr");
+  }
+});
+
 test("choosing Other… keeps the current value until something is typed", async () => {
   const { selectRead } = await import("./form.js");
   const f = { key: "date_format", kind: "select", options: ["D MMM"], custom: true };
   assert.deepEqual(selectRead(f, "__custom"), { skip: true });
   assert.deepEqual(selectRead(f, "D MMM"), { value: "D MMM" });
+});
+
+test("question asks for the first thing a tile cannot do without", () => {
+  const meta = { fields: [
+    { key: "location", kind: "place", ask: "Choose your town" },
+    { key: "latitude", kind: "number", label: "Latitude", required: true },
+    { key: "api_key", kind: "secret", ask: "Enter the API key", required: true, show_if: { key: "provider", values: ["owm"] } },
+    { key: "urls", kind: "url_list", ask: "Choose your news", required: true },
+  ] };
+  assert.deepEqual(question(meta, {}), { key: "location", text: "Choose your town" });
+  assert.deepEqual(question(meta, { latitude: 1, provider: "owm" }), { key: "api_key", text: "Enter the API key" });
+  assert.deepEqual(question(meta, { latitude: 1 }), { key: "urls", text: "Choose your news" });
+  assert.equal(question(meta, { latitude: 1, urls: "http://a.test" }), null);
+  assert.equal(question(undefined, {}), null, "a module the builder does not know");
+});
+
+test("placeName: a stored place in words, anything else as it is", () => {
+  assert.equal(placeName("Hamburg,DE", "en"), "Hamburg, Germany");
+  assert.equal(placeName("Bad Homburg, DE", "de"), "Bad Homburg, Deutschland");
+  assert.equal(placeName("2950159", "en"), "2950159"); // a city number of OpenWeatherMap
+  assert.equal(placeName("Berlin", "en"), "Berlin");
+  assert.equal(placeName(undefined, "en"), "");
+});
+
+test("unprintable: emoji and scripts the panel's fonts do not have", () => {
+  for (const text of ["", undefined, "Müll rausbringen – 3 €", "Γειά, привет… 20 °C ½ “ok”", "e\u0301"]) assert.equal(unprintable(text), false, text);
+  for (const text of ["Party 🎉", "日本", "שלום"]) assert.equal(unprintable(text), true, text);
 });

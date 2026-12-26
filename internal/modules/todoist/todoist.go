@@ -4,6 +4,7 @@ package todoist
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -26,14 +27,11 @@ type rawConfig struct {
 }
 
 var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Module, error) {
-	if strings.TrimSpace(rc.APIKey) == "" {
+	token := strings.TrimSpace(rc.APIKey)
+	if token == "" {
 		return nil, modules.Missing("api_key")
 	}
-	m := &Module{common: c, token: rc.APIKey, filter: []string(rc.ProjectFilter), showPriority: true}
-	if rc.ShowPriority != nil {
-		m.showPriority = bool(*rc.ShowPriority)
-	}
-	return m, nil
+	return &Module{common: c, token: token, filter: rc.ProjectFilter, showPriority: rc.ShowPriority.Or(true)}, nil
 })
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {
@@ -44,16 +42,13 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 		staleP, staleT bool
 		errP, errT     error
 	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		projects, staleP, errP = fetchAll[project](ctx, env.Fetch, "projects", m.token)
-	}()
-	go func() {
-		defer wg.Done()
-		tasks, staleT, errT = fetchAll[task](ctx, env.Fetch, "tasks", m.token)
-	}()
+	wg.Go(func() { projects, staleP, errP = fetchAll[project](ctx, env.Fetch, "projects", m.token) })
+	wg.Go(func() { tasks, staleT, errT = fetchAll[task](ctx, env.Fetch, "tasks", m.token) })
 	wg.Wait()
+	if errP != nil && len(m.filter) == 0 {
+		slog.Warn("todoist: showing the tasks without the projects", "err", errP)
+		errP = nil
+	}
 	if err := errors.Join(errP, errT); err != nil {
 		return nil, err
 	}

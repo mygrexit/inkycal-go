@@ -2,12 +2,15 @@
 package state
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
+
+	"inkycal/internal/atomicfile"
 )
 
 type State struct {
@@ -32,7 +35,8 @@ func Load(dir string) (State, error) {
 	return s, err
 }
 
-// Save writes atomically (tmp file, fsync, rename) so a power cut never leaves a broken file.
+// Save replaces the state file and syncs its directory: the Pi may lose power right after
+// and must find the new state, never a broken file.
 func Save(dir string, s State) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -41,31 +45,14 @@ func Save(dir string, s State) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".state-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, fileName)); err != nil {
+	if err := atomicfile.Write(filepath.Join(dir, fileName), data, 0o600, true); err != nil {
 		return err
 	}
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-	return d.Sync()
+	return cmp.Or(d.Sync(), d.Close())
 }
 
 // AppendTiming appends one CSV line to timings.csv (wake-time measurements).
@@ -77,9 +64,6 @@ func AppendTiming(dir, line string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(line + "\n"); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	_, err = f.WriteString(line + "\n")
+	return cmp.Or(err, f.Close())
 }

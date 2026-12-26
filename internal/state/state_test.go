@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 func TestLoadMissingIsZero(t *testing.T) {
@@ -24,15 +26,14 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	if err != nil || got.LastHash != want.LastHash || got.Counter != 4 || !got.LastCalibration.Equal(want.LastCalibration) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 {
-		t.Errorf("temp files left behind: %v", entries)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Errorf("temp files left behind: %v %v", entries, err)
 	}
 }
 
 func TestLoadCorruptFileErrors(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "state.json"), []byte("{"), 0o644)
+	testkit.WriteFile(t, filepath.Join(dir, "state.json"), "{")
 	if _, err := Load(dir); err == nil {
 		t.Fatal("expected error")
 	}
@@ -40,10 +41,12 @@ func TestLoadCorruptFileErrors(t *testing.T) {
 
 func TestAppendTiming(t *testing.T) {
 	dir := t.TempDir()
-	AppendTiming(dir, "a")
-	AppendTiming(dir, "b")
-	data, _ := os.ReadFile(filepath.Join(dir, "timings.csv"))
-	if string(data) != "a\nb\n" {
-		t.Errorf("%q", data)
+	for _, line := range []string{"a", "b"} {
+		if err := AppendTiming(dir, line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "timings.csv")); err != nil || string(data) != "a\nb\n" {
+		t.Errorf("%q %v", data, err)
 	}
 }

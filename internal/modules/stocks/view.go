@@ -2,6 +2,7 @@ package stocks
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -96,20 +97,24 @@ func changeLabel(pct float64, lang string) string {
 type layout struct {
 	nameX, nameW    int // nameW 0: names dropped
 	sparkX, sparkW  int // sparkW 0: sparkline dropped
-	priceR, changeR int // right edges
+	priceR, changeR int // right edges; changeR 0: change dropped
 }
 
 // columns fits the grid into width w: symbol | name … | sparkline | price | change.
-// When space runs out the name goes first, then the sparkline.
+// When space runs out the name goes first, then the sparkline. The change goes when a
+// price would otherwise be set over its symbol.
 func columns(c *render.Canvas, rows []row, w, body int, sym, num, chg render.Style) layout {
 	gap := body
-	symW, priceW, changeW := 0, 0, 0
+	symW, priceW, bothW, changeW := 0, 0, 0, 0
 	for _, r := range rows {
-		symW = max(symW, c.Advance(r.Symbol, sym))
-		priceW = max(priceW, c.Advance(r.Price, num))
+		s, p := c.Advance(r.Symbol, sym), c.Advance(r.Price, num)
+		symW, priceW, bothW = max(symW, s), max(priceW, p), max(bothW, s+p)
 		changeW = max(changeW, c.Advance(r.Change, chg))
 	}
 	l := layout{changeR: w, priceR: w - changeW - gap}
+	if bothW+gap/2 > l.priceR {
+		l.priceR, l.changeR = w, 0
+	}
 	l.nameX = symW + gap
 	numL := l.priceR - priceW
 	l.sparkW = min(body*5, w/6)
@@ -149,7 +154,7 @@ func drawRows(c *render.Canvas, rows []row, body int, lang string) {
 		if l.nameW > 0 {
 			c.Text(l.nameX, baseline, c.Fit(r.Name, name, l.nameW), name, render.InkBlack)
 		} else if r.Price == "" {
-			c.TextRight(l.changeR, baseline, r.Name, small, render.InkBlack)
+			c.TextRight(c.W, baseline, r.Name, small, render.InkBlack)
 		}
 		if r.Price == "" {
 			continue
@@ -159,6 +164,9 @@ func drawRows(c *render.Canvas, rows []row, body int, lang string) {
 			sparkline(c, r.Spark, l.sparkX, baseline-capH-capH/4, l.sparkW, h, render.InkBlack)
 		}
 		c.TextRight(l.priceR, baseline, r.Price, num, render.InkBlack)
+		if l.changeR == 0 {
+			continue
+		}
 		ink := render.InkBlack
 		if r.Down {
 			ink = render.InkColour
@@ -180,19 +188,13 @@ func sparkline(c *render.Canvas, vs []float64, x, y, w, h int, ink render.Ink) {
 	}
 }
 
-// sparkPoints maps vs onto 0..w × 0..h, the highest value at the top.
+// sparkPoints maps vs, two values or more, onto 0..w × 0..h, the highest value at the top.
 // A flat series sits in the middle.
 func sparkPoints(vs []float64, w, h int) [][2]int {
-	lo, hi := vs[0], vs[0]
-	for _, v := range vs {
-		lo, hi = min(lo, v), max(hi, v)
-	}
+	lo, hi := slices.Min(vs), slices.Max(vs)
 	pts := make([][2]int, len(vs))
 	for i, v := range vs {
-		px := 0
-		if len(vs) > 1 {
-			px = int(math.Round(float64(i) * float64(w) / float64(len(vs)-1)))
-		}
+		px := int(math.Round(float64(i*w) / float64(len(vs)-1)))
 		py := h / 2
 		if hi > lo {
 			py = int(math.Round((hi - v) / (hi - lo) * float64(h)))

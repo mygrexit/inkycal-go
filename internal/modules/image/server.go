@@ -12,6 +12,7 @@ import (
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
 	"inkycal/internal/picture"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
@@ -36,7 +37,7 @@ var ServerDef = modules.Define(ServerMeta, func(c config.Common, cfg serverConfi
 	if cfg.Path = strings.TrimSpace(cfg.Path); cfg.Path == "" {
 		return nil, modules.Missing("path")
 	}
-	l, err := cfg.rawLook.parse(false) // Python: "Dither … Default is False."
+	l, err := cfg.parse(false) // Python: "Dither … Default is False."
 	if err != nil {
 		return nil, err
 	}
@@ -68,15 +69,14 @@ func (m *Server) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 
 // post sends items as a JSON list and decodes the image in the answer; offline it is
 // the last image the server sent for the same items.
-func post(ctx context.Context, fc *fetch.Client, target string, items []string) (goimage.Image, bool, error) {
+func post(ctx context.Context, fc *fetch.Client, target string, items []string) (img goimage.Image, stale bool, err error) {
 	payload, err := json.Marshal(items)
 	if err != nil {
 		return nil, false, err
 	}
-	res, err := fc.Post(ctx, target, http.Header{"Content-Type": {"application/json"}}, payload)
-	if err != nil {
-		return nil, false, err
-	}
-	img, err := picture.Decode(res.Body)
-	return img, res.Stale, err
+	stale, err = fc.Post(ctx, target, http.Header{"Content-Type": {"application/json"}}, payload, func(answer []byte) (err error) {
+		img, err = picture.Decode(answer)
+		return problem.Mark(problem.BadResponse, err)
+	})
+	return img, stale, err
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cellRect, overlaps, fits, minSpans, firstFree, bestFree, fromLegacy, moveCell, resizeCell, autoFont } from "./grid.js";
+import { cellRect, overlaps, fits, minSpans, firstFree, bestFree, fromLegacy, placeMissing, moveCell, resizeCell, autoFont } from "./grid.js";
 
 const g = { columns: 12, rows: 16 };
 
@@ -78,6 +78,16 @@ test("bestFree picks the largest free box up to the preferred size, at least the
   assert.deepEqual(bestFree(g, [], [2, 1], [12, 4]), [0, 0, 12, 4]);
   // no room even for the minimum
   assert.equal(bestFree(g, [[0, 0, 12, 16]], [1, 1], [12, 4]), null);
+});
+
+test("placeMissing leaves the tiles with a place alone and gives the others a free one", () => {
+  const page = { columns: 12, rows: 16 }, min = [2, 2];
+  const [a, b, c] = placeMissing(page, [[0, 0, 6, 8], null, [6, 0, 6, 8]], [min, min, min]);
+  assert.deepEqual([a, b, c], [[0, 0, 6, 8], [0, 8, 12, 4], [6, 0, 6, 8]]);
+  // a full page: the biggest tile makes room
+  assert.deepEqual(placeMissing(page, [[0, 0, 12, 16], null], [min, min]), [[0, 0, 12, 14], [0, 14, 12, 2]]);
+  // nothing to take from: on top, where it can be seen and moved
+  assert.deepEqual(placeMissing(page, [[0, 0, 12, 16], null], [[12, 16], min]), [[0, 0, 12, 16], [0, 0, 2, 2]]);
 });
 
 test("makeRoom shrinks the biggest tile that can spare the space", async () => {

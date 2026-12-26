@@ -46,6 +46,21 @@ func TestFlexFloatAndString(t *testing.T) {
 	}
 }
 
+// The IT8951's voltage: upstream writes a string, its web UI a number, and older files
+// spell the key in capitals. The driver judges the value, loading never fails on it.
+func TestVCOM(t *testing.T) {
+	for in, want := range map[string]AnyText{
+		`"vcom": "1.48"`: "1.48", `"vcom": -1.48`: "-1.48", `"VCOM": "2.51"`: "2.51",
+		`"vcom": "-1.5", "VCOM": "-2.5"`: "-1.5", `"VCOM": "-2.5", "vcom": "-1.5"`: "-1.5", // as in settings.py
+		`"vcom": null`: "", `"modules": []`: "", `"vcom": true`: "true", `"vcom": [1]`: "[1]",
+	} {
+		s, err := Parse([]byte(`{"model": "m", `+in+`}`), "settings")
+		if err != nil || s.VCOM != want {
+			t.Errorf("%s: got %+v, %v want %q", in, s, err, want)
+		}
+	}
+}
+
 func TestFlexBool(t *testing.T) {
 	cases := map[string]FlexBool{`true`: true, `false`: false, `"True"`: true, `"false"`: false, `null`: false}
 	for in, want := range cases {

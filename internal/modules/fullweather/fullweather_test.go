@@ -1,24 +1,16 @@
 package fullweather
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-	_ "time/tzdata"
 
 	"inkycal/internal/config"
 	"inkycal/internal/fetch"
@@ -29,6 +21,7 @@ import (
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 const fullCommon = `{"size":[984,1304],"padding_x":40,"padding_y":20,"fontsize":22,"language":"en"}`
@@ -65,7 +58,7 @@ func TestNewUpstreamKeys(t *testing.T) {
 	if want := source(t, 51.51, -0.13, "de", true); !reflect.DeepEqual(mod.src, want) {
 		t.Errorf("source %+v, want %+v", mod.src, want)
 	}
-	want := settings{Fahrenheit: true, Wind: windKMH, Gusts: false, MinMax: true, Lang: "de"}
+	want := settings{Units: forecast.Units{Fahrenheit: true}, Wind: windKMH, Gusts: false, MinMax: true, Lang: "de"}
 	if mod.set != want {
 		t.Errorf("settings = %+v, want %+v", mod.set, want)
 	}
@@ -181,8 +174,47 @@ func sampleForecast(now time.Time) []forecast.Point {
 	return pts
 }
 
+// In Chile the clocks skip midnight on Sunday, 6 September 2026.
+func TestBuildViewAcrossADayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 9, 4, 6, 5, 0, 0, loc)
+	var got []string
+	for _, d := range buildView(settings{Lang: "en"}, forecast.Current{}, sampleForecast(now), nil, now).Days {
+		got = append(got, d.Date)
+	}
+	if want := "Sep 4, Sep 5, Sep 6, Sep 7, Sep 8"; strings.Join(got, ", ") != want {
+		t.Errorf("days %v, want %s", got, want)
+	}
+}
+
+// A slot has the rain of the three hours before it, so the one at midnight belongs to
+// the evening. OpenWeatherMap's slots straddle midnight; there the larger part counts.
+func TestBuildViewRainOfTheEvening(t *testing.T) {
+	loc := testkit.Berlin(t)
+	now := time.Date(2026, 10, 13, 7, 0, 0, 0, loc)
+	for _, c := range []struct {
+		slot            time.Time
+		today, tomorrow string
+	}{
+		{time.Date(2026, 10, 13, 21, 0, 0, 0, loc), "6,0 mm", ""},
+		{time.Date(2026, 10, 14, 0, 0, 0, 0, loc), "6,0 mm", ""},
+		{time.Date(2026, 10, 14, 1, 0, 0, 0, loc), "6,0 mm", ""},
+		{time.Date(2026, 10, 14, 2, 0, 0, 0, loc), "", "6,0 mm"},
+		{time.Date(2026, 10, 14, 3, 0, 0, 0, loc), "", "6,0 mm"},
+	} {
+		points := []forecast.Point{{Time: c.slot, Precip: 6}, {Time: time.Date(2026, 10, 14, 12, 0, 0, 0, loc)}}
+		v := buildView(settings{Lang: "de"}, forecast.Current{}, points, nil, now)
+		if v.Days[0].Precip != c.today || v.Days[1].Precip != c.tomorrow {
+			t.Errorf("rain up to %s: today %q, tomorrow %q", c.slot.Format("2 Jan 15:04"), v.Days[0].Precip, v.Days[1].Precip)
+		}
+	}
+}
+
 func TestBuildView(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	cur := forecast.Current{Icon: "10d", Description: "leichter Regen", Temp: 7.6, FeelsLike: 5.2, Humidity: 88,
 		WindMean: 3, WindMPS: 6, Sunrise: now.Add(2 * time.Hour), Sunset: now.Add(12 * time.Hour)}
@@ -222,7 +254,7 @@ func TestBuildView(t *testing.T) {
 	}
 
 	// Fahrenheit, English, no UV.
-	v = buildView(settings{Fahrenheit: true, Wind: windBft, Lang: "en"}, cur, pts, nil, now)
+	v = buildView(settings{Units: forecast.Units{Fahrenheit: true}, Wind: windBft, Lang: "en"}, cur, pts, nil, now)
 	if v.Temp != "46°" || v.FeelsLike != "feels like 41°" || v.UV != "" || v.Days[0].Label != "Today" || v.Days[1].Date != "Oct 14" {
 		t.Errorf("en/F view = %q %q %q %+v", v.Temp, v.FeelsLike, v.UV, v.Days[1])
 	}
@@ -252,12 +284,12 @@ func serveOWM(t *testing.T, now time.Time, oneCallHits *atomic.Int32) *fetch.Cli
 		}
 		switch r.URL.Path {
 		case "/data/2.5/weather":
-			io.WriteString(w, current)
+			testkit.Reply(w, current)
 		case "/data/2.5/forecast":
-			io.WriteString(w, forecastBody)
+			testkit.Reply(w, forecastBody)
 		case "/data/3.0/onecall":
 			oneCallHits.Add(1)
-			io.WriteString(w, `{"current":{"uvi":2.3}}`)
+			testkit.Reply(w, `{"current":{"uvi":2.3}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -271,7 +303,7 @@ func generate(t *testing.T, fc *fetch.Client, common, raw string, now time.Time)
 		t.Fatal(err)
 	}
 	env := &modules.Env{Now: now, Loc: now.Location(), Fetch: fc}
-	c, err := m.Generate(context.Background(), env)
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +314,7 @@ func generate(t *testing.T, fc *fetch.Client, common, raw string, now time.Time)
 }
 
 func TestGenerate(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	var hits atomic.Int32
 	fc := serveOWM(t, now, &hits)
@@ -321,7 +353,7 @@ func TestGenerate(t *testing.T) {
 
 // Every supported shape draws something sensible and never panics.
 func TestDrawShapes(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 21, 40, 0, 0, loc) // late: today has few slots left
 	cur := forecast.Current{Icon: "01n", Description: "clear sky", Temp: 4, FeelsLike: 1, Humidity: 70, WindMean: 15, WindMPS: 22}
 	v := buildView(settings{Wind: windMPS, Gusts: true, Lang: "en", MinMax: true}, cur, sampleForecast(now), nil, now)
@@ -334,13 +366,9 @@ func TestDrawShapes(t *testing.T) {
 	}
 }
 
-// TestPreview writes PNGs for a visual check when INKYCAL_PREVIEW_DIR is set.
-func TestPreview(t *testing.T) {
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
-	loc := forecasttest.Berlin(t)
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	var hits atomic.Int32
 	fc := serveOWM(t, now, &hits)
@@ -352,38 +380,13 @@ func TestPreview(t *testing.T) {
 		{"mid", `{"size":[984,440],"padding_x":40,"padding_y":20,"fontsize":22,"language":"en"}`, `{"api_key":"k","latitude":52.52,"longitude":13.41,"temp_unit":"fahrenheit","wind_unit":"beaufort"}`},
 	}
 	for _, s := range shots {
-		c := generate(t, fc, s.common, s.raw, now)
-		writePNG(t, filepath.Join(dir, "fullweather-"+s.name+".png"), c)
-	}
-}
-
-func writePNG(t *testing.T, path string, c *render.Canvas) {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			col := color.RGBA{255, 255, 255, 255}
-			if b, r := c.InkAt(x, y); r {
-				col = color.RGBA{230, 0, 0, 255}
-			} else if b {
-				col = color.RGBA{0, 0, 0, 255}
-			}
-			img.Set(x, y, col)
-		}
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
+		picture(s.name, generate(t, fc, s.common, s.raw, now))
 	}
 }
 
 // Without an API key a tile reads Open-Meteo: five days, the UV index included.
 func TestGenerateWithOpenMeteo(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	body := forecasttest.OpenMeteo(time.Date(2026, 10, 13, 0, 0, 0, 0, loc), 5*24)
 	var query url.Values
@@ -392,13 +395,13 @@ func TestGenerateWithOpenMeteo(t *testing.T) {
 			t.Errorf("path %s: want Open-Meteo only", r.URL.Path)
 		}
 		query = r.URL.Query()
-		io.WriteString(w, body)
+		testkit.Reply(w, body)
 	}))
 	m, err := Def.New(modulestest.Common(t, fullCommon), json.RawMessage(`{"location":"Berlin","latitude":52.52,"longitude":13.41,"locale":"de_DE.UTF-8"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
+	c, err := m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,5 +413,19 @@ func TestGenerateWithOpenMeteo(t *testing.T) {
 	}
 	if black, _ := modulestest.InkIn(c, 300, 0, 424, 124); !black {
 		t.Error("current icon missing")
+	}
+}
+
+// Without a single forecast slot there is no chart and no day to draw.
+func TestEmptyForecastIsABadResponse(t *testing.T) {
+	now := time.Date(2026, 10, 13, 6, 5, 0, 0, testkit.Berlin(t))
+	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("04d", "", now, now), `{"list":[]}`)
+	m, err := Def.New(modulestest.Common(t, fullCommon), json.RawMessage(`{"api_key":"k","latitude":52.52,"longitude":13.41}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Generate(t.Context(), &modules.Env{Now: now, Loc: now.Location(), Fetch: fc})
+	if err == nil || err.Error() != "forecast is empty" || problem.Classify(err) != problem.BadResponse {
+		t.Errorf("%v (kind %v), want a bad response", err, problem.Classify(err))
 	}
 }

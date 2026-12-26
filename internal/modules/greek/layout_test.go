@@ -27,7 +27,7 @@ func TestLayoutNeverOverlaps(t *testing.T) {
 		for _, wd := range samples {
 			c := render.NewCanvas(s.W, s.H, render.FontDefault, 14)
 			l := plan(c, wd, wd.De)
-			boxes := append([]image.Rectangle{l.Pic}, l.Word.Box, l.Tr.Box, l.Meaning.Box)
+			boxes := []image.Rectangle{l.Pic, l.Word.Box, l.Tr.Box, l.Meaning.Box}
 			bounds := image.Rect(0, 0, s.W, s.H)
 			for i, a := range boxes {
 				if a.Empty() {

@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -9,7 +10,7 @@ func TestRectTilesTheAreaExactly(t *testing.T) {
 	g := Grid{Columns: 12, Rows: 16}
 	// 1304 is not divisible by 16 and 981 not by 12: neighbours must share edges.
 	w, h := 981, 1304
-	for col := 0; col < g.Columns; col++ {
+	for col := range g.Columns {
 		a := g.Rect(Cell{col, 0, 1, 1}, w, h)
 		if col+1 < g.Columns {
 			b := g.Rect(Cell{col + 1, 0, 1, 1}, w, h)
@@ -43,6 +44,8 @@ func TestValidate(t *testing.T) {
 		{[]Cell{{-1, 0, 2, 2}}, "outside"},
 		{[]Cell{{10, 0, 3, 2}}, "outside"},
 		{[]Cell{{0, 15, 1, 2}}, "outside"},
+		{[]Cell{{1, 0, math.MaxInt, 4}}, "outside"}, // the sum would overflow
+		{[]Cell{{0, 1, 4, math.MaxInt}}, "outside"},
 		{[]Cell{{0, 0, 6, 6}, {5, 5, 2, 2}}, "modules 1 and 2 overlap"},
 	}
 	for _, c := range cases {

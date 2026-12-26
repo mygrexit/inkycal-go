@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,9 +13,6 @@ import (
 	"log/slog"
 	"net/http"
 	neturl "net/url"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -30,12 +25,18 @@ type Client struct {
 	Attempts int           // tries per request
 	Backoff  time.Duration // wait before the 2nd try, doubled each time
 	FreshFor time.Duration // > 0: a cached copy younger than this is served without a request (builder)
+	NoStale  bool          // a failed request is an error even with a cached copy (builder's address test)
+}
+
+// IsURL tells a web address from the path of a file. Phone keyboards write "Https://".
+func IsURL(s string) bool {
+	scheme, _, ok := strings.Cut(s, "://")
+	return ok && (strings.EqualFold(scheme, "https") || strings.EqualFold(scheme, "http"))
 }
 
 type Result struct {
-	Body      []byte
-	Stale     bool // served from cache because the request failed
-	FetchedAt time.Time
+	Body  []byte
+	Stale bool // served from cache because the request failed
 }
 
 // StatusError is returned for non-2xx responses.
@@ -50,7 +51,22 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: HTTP %d: %s", cmp.Or(e.Method, http.MethodGet), e.URL, e.Code, e.Body)
 }
 
-func (e *StatusError) retryable() bool { return e.Code >= 500 || e.Code == http.StatusTooManyRequests }
+// BadResponseError is a response that cannot be used: too large, or not the JSON the
+// caller expects.
+type BadResponseError struct{ Err error }
+
+func (e *BadResponseError) Error() string { return e.Err.Error() }
+func (e *BadResponseError) Unwrap() error { return e.Err }
+
+// final reports whether err stays the same however often one asks: a wrong key or address.
+// Such an error is neither retried nor covered up with the cache.
+func final(err error) bool {
+	if se, ok := errors.AsType[*StatusError](err); ok {
+		return se.Code < 500 && se.Code != http.StatusTooManyRequests
+	}
+	_, bad := errors.AsType[*BadResponseError](err)
+	return bad
+}
 
 func New(cacheDir string) *Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
@@ -68,89 +84,98 @@ func New(cacheDir string) *Client {
 type request struct {
 	method, url string
 	header      http.Header
-	body        []byte // POST only
+	body        []byte             // POST only
+	parse       func([]byte) error // reads the answer; nil takes any
+}
+
+func (r request) read(body []byte) error {
+	if r.parse == nil {
+		return nil
+	}
+	return r.parse(body)
+}
+
+// wrap names the request in one of its errors, without the secrets of its address. A
+// url.Error quotes the whole address: only what it wraps is kept.
+func (r request) wrap(err error) error {
+	if ue, ok := errors.AsType[*neturl.Error](err); ok {
+		err = ue.Err
+	}
+	return fmt.Errorf("%s %s: %w", r.method, Redact(r.url), err)
 }
 
 // Get fetches url. On network errors, 5xx or 429 it retries and finally falls back to the cache.
-// 4xx errors (wrong key, wrong URL) are returned directly so misconfiguration stays visible.
+// 4xx errors (wrong key, wrong URL) and answers over maxBody are returned directly so
+// misconfiguration stays visible.
 func (c *Client) Get(ctx context.Context, url string, header http.Header) (Result, error) {
 	return c.do(ctx, request{method: http.MethodGet, url: url, header: header})
 }
 
-// Post sends body to url and is retried and cached like Get; the cache keeps one answer
+// GetParsed is Get for an answer that has to make sense to parse. One that does not (the
+// login page of a hotel Wi-Fi, also sent with status 200) is an error, as parse returns
+// it, and never cached: the last good copy stays for the next outage. parse may be called
+// for a cached copy first and then for the answer.
+func (c *Client) GetParsed(ctx context.Context, url string, header http.Header, parse func(body []byte) error) (stale bool, err error) {
+	res, err := c.do(ctx, request{method: http.MethodGet, url: url, header: header, parse: parse})
+	return res.Stale, err
+}
+
+// GetJSON is GetParsed with the answer decoded into v.
+func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v any) (stale bool, err error) {
+	return c.GetParsed(ctx, url, header, func(body []byte) error {
+		if err := json.Unmarshal(body, v); err != nil {
+			return fmt.Errorf("GET %s: %w", Redact(url), &BadResponseError{Err: fmt.Errorf("invalid JSON: %w", err)})
+		}
+		return nil
+	})
+}
+
+// Post sends body to url and is otherwise like GetParsed; the cache keeps one answer
 // per body. Only for requests that change nothing on the server (Inkyserver renders an image).
-func (c *Client) Post(ctx context.Context, url string, header http.Header, body []byte) (Result, error) {
-	return c.do(ctx, request{method: http.MethodPost, url: url, header: header, body: body})
+func (c *Client) Post(ctx context.Context, url string, header http.Header, body []byte, parse func(answer []byte) error) (stale bool, err error) {
+	res, err := c.do(ctx, request{method: http.MethodPost, url: url, header: header, body: body, parse: parse})
+	return res.Stale, err
 }
 
 func (c *Client) do(ctx context.Context, r request) (Result, error) {
 	key := r.cacheKey()
 	if c.FreshFor > 0 {
-		if cached, at, ok := c.load(key); ok && time.Since(at) < c.FreshFor {
-			return Result{Body: cached, FetchedAt: at}, nil
+		if cached, at, ok := c.load(key); ok && time.Since(at) < c.FreshFor && r.read(cached) == nil {
+			return Result{Body: cached}, nil
 		}
 	}
 	body, err := c.fetch(ctx, r)
 	if err == nil {
+		if err := r.read(body); err != nil {
+			return Result{}, err
+		}
 		c.store(key, body)
-		return Result{Body: body, FetchedAt: time.Now()}, nil
+		return Result{Body: body}, nil
 	}
-	var se *StatusError
-	if errors.As(err, &se) && !se.retryable() {
+	if c.NoStale || final(err) {
 		return Result{}, err
 	}
-	if cached, at, ok := c.load(key); ok {
-		slog.Warn("using cached response", "url", redact(r.url), "cached_at", at, "err", err)
-		return Result{Body: cached, Stale: true, FetchedAt: at}, nil
+	if cached, at, ok := c.load(key); ok && r.read(cached) == nil {
+		slog.Warn("using cached response", "url", Redact(r.url), "cached_at", at, "err", err)
+		return Result{Body: cached, Stale: true}, nil
 	}
 	return Result{}, err
 }
 
-// GetJSON is Get followed by json.Unmarshal into v.
-func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v any) (stale bool, err error) {
-	res, err := c.Get(ctx, url, header)
-	if err != nil {
-		return false, err
-	}
-	if err := json.Unmarshal(res.Body, v); err != nil {
-		return res.Stale, fmt.Errorf("GET %s: %w", redact(url), &BadResponseError{Err: err})
-	}
-	return res.Stale, nil
-}
-
-// BadResponseError is a response the caller cannot read (not the JSON it expects).
-type BadResponseError struct{ Err error }
-
-func (e *BadResponseError) Error() string { return "invalid JSON: " + e.Err.Error() }
-func (e *BadResponseError) Unwrap() error { return e.Err }
-
 func (c *Client) fetch(ctx context.Context, r request) ([]byte, error) {
-	attempts := max(c.Attempts, 1)
 	wait := c.Backoff
-	var lastErr error
-	for i := range attempts {
-		if i > 0 {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(wait):
-			}
-			wait *= 2
-		}
+	for try := 1; ; try++ {
 		body, err := c.once(ctx, r)
-		if err == nil {
-			return body, nil
+		if err == nil || final(err) || try >= c.Attempts || ctx.Err() != nil {
+			return body, err
 		}
-		lastErr = err
-		var se *StatusError
-		if errors.As(err, &se) && !se.retryable() {
-			return nil, err
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
 		}
-		if ctx.Err() != nil {
-			return nil, err
-		}
+		wait *= 2
 	}
-	return nil, lastErr
 }
 
 func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
@@ -160,10 +185,7 @@ func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, r.method, r.url, payload)
 	if err != nil {
-		if ue, ok := errors.AsType[*neturl.Error](err); ok {
-			err = fmt.Errorf("%s %s: %w", r.method, redact(r.url), ue.Err) // url.Error quotes the whole URL
-		}
-		return nil, err
+		return nil, r.wrap(err)
 	}
 	for k, vs := range r.header {
 		for _, v := range vs {
@@ -175,158 +197,20 @@ func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		if ue, ok := errors.AsType[*neturl.Error](err); ok {
-			err = fmt.Errorf("%s %s: %w", r.method, redact(r.url), ue.Err) // url.Error would log the API key
-		}
-		return nil, err
+		return nil, r.wrap(err)
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	defer func() { _ = resp.Body.Close() }() // the answer is read, or lost already
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > maxBody {
+		return nil, r.wrap(&BadResponseError{Err: fmt.Errorf("answer larger than %d MiB", maxBody>>20)})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		snippet := string(body)
-		if len(snippet) > 200 {
-			snippet = snippet[:200]
-		}
-		method := r.method
-		if method == http.MethodGet {
-			method = "" // the zero value reads as GET
-		}
-		return nil, &StatusError{Method: method, URL: redact(r.url), Code: resp.StatusCode, Body: snippet}
+		snippet := r.hideSecrets(string(body))
+		snippet = snippet[:min(len(snippet), 200)]
+		return nil, &StatusError{Method: r.method, URL: Redact(r.url), Code: resp.StatusCode, Body: snippet}
 	}
 	return body, nil
-}
-
-// cacheKey names a request's cached answer. A GET keeps the key it always had, so an
-// update finds the cache it left.
-func (r request) cacheKey() string {
-	s := r.url + "\n" + r.header.Get("Authorization")
-	if r.method != http.MethodGet {
-		s = r.method + "\n" + s + "\n" + string(r.body)
-	}
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
-}
-
-func (c *Client) store(key string, body []byte) {
-	if c.CacheDir == "" {
-		return
-	}
-	if err := os.MkdirAll(c.CacheDir, 0o700); err != nil {
-		slog.Warn("cache dir", "err", err)
-		return
-	}
-	tmp, err := os.CreateTemp(c.CacheDir, ".tmp-*")
-	if err != nil {
-		slog.Warn("cache write", "err", err)
-		return
-	}
-	_, werr := tmp.Write(body)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		os.Remove(tmp.Name())
-		return
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(c.CacheDir, key)); err != nil {
-		os.Remove(tmp.Name())
-	}
-}
-
-// Prune deletes cached responses not refreshed within maxAge. Nothing that old is a
-// useful fallback, and URLs that change daily (xkcd random) would pile up otherwise.
-func (c *Client) Prune(maxAge time.Duration) {
-	if c == nil || c.CacheDir == "" {
-		return
-	}
-	entries, err := os.ReadDir(c.CacheDir)
-	if err != nil {
-		return
-	}
-	cutoff := time.Now().Add(-maxAge)
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && info.ModTime().Before(cutoff) {
-			os.Remove(filepath.Join(c.CacheDir, e.Name()))
-		}
-	}
-}
-
-func (c *Client) load(key string) ([]byte, time.Time, bool) {
-	if c.CacheDir == "" {
-		return nil, time.Time{}, false
-	}
-	p := filepath.Join(c.CacheDir, key)
-	st, err := os.Stat(p)
-	if err != nil {
-		return nil, time.Time{}, false
-	}
-	body, err := os.ReadFile(p)
-	if err != nil {
-		return nil, time.Time{}, false
-	}
-	return body, st.ModTime(), true
-}
-
-// Redact hides the secrets of a URL before it reaches a log or an error: the query
-// string (API keys) and path segments that are tokens, as in the private calendar
-// addresses of Google (private-…), iCloud and Outlook.
-func Redact(url string) string { return redact(url) }
-
-// urlInText and queryInText find what RedactText rewrites: URLs, and query strings
-// of anything else that looks like a path.
-var (
-	urlInText   = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
-	queryInText = regexp.MustCompile(`\?[^\s"'<>]+`)
-)
-
-// RedactText redacts every URL in a message, e.g. an error shown in the builder.
-func RedactText(msg string) string {
-	return queryInText.ReplaceAllString(urlInText.ReplaceAllStringFunc(msg, redact), "?…")
-}
-
-func redact(url string) string {
-	if i := strings.IndexByte(url, '?'); i >= 0 {
-		url = url[:i] + "?…"
-	}
-	scheme, rest, ok := strings.Cut(url, "://")
-	if !ok {
-		return url
-	}
-	segs := strings.Split(rest, "/")
-	for i := 1; i < len(segs); i++ { // segs[0] is the host
-		// a token may be followed by an extension (".ics") or by text after the URL (":")
-		s := segs[i]
-		j := strings.IndexFunc(s, func(r rune) bool { return !isTokenRune(r) })
-		if j < 0 {
-			j = len(s)
-		}
-		switch tok, tail := s[:j], s[j:]; {
-		case strings.HasPrefix(tok, "private-"):
-			segs[i] = "private-…" + tail
-		case len(tok) >= 20 && isToken(tok):
-			segs[i] = "…" + tail
-		}
-	}
-	return scheme + "://" + strings.Join(segs, "/")
-}
-
-func isTokenRune(r rune) bool {
-	return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' || r == '_'
-}
-
-// isToken: letters, digits, - and _ only, with both letters and digits.
-func isToken(s string) bool {
-	letter, digit := false, false
-	for _, r := range s {
-		switch {
-		case !isTokenRune(r):
-			return false
-		case r >= '0' && r <= '9':
-			digit = true
-		case r != '-' && r != '_':
-			letter = true
-		}
-	}
-	return letter && digit
 }

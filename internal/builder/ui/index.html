@@ -2,73 +2,86 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>inkycal builder</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
-<body>
-<header class="bar">
-  <strong class="brand">inkycal builder</strong>
-  <button id="display-chip" type="button" class="chip" title="Change the display"></button>
-  <span id="file" class="muted"></span>
+<body class="loading">
+<header id="top">
+  <strong class="brand">inkycal</strong>
+  <button id="display-chip" type="button" title="Change the display"></button>
   <span class="spacer"></span>
-  <div class="seg" role="group" aria-label="View">
-    <button id="view-paper" type="button" aria-pressed="true" title="How it looks on the wall">Paper</button>
-    <button id="view-pixels" type="button" aria-pressed="false" title="The exact panel pixels">Pixels</button>
-  </div>
-  <label class="zoom">Zoom
-    <select id="zoom">
-      <option value="fit">Fit</option>
-      <option value="1">100 %</option>
-      <option value="0.75">75 %</option>
-      <option value="0.5">50 %</option>
-    </select>
-  </label>
-  <button id="wizard-open" type="button" title="Set up step by step">Assistant</button>
-  <button id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
-  <button id="redo" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button>
-  <button id="refresh" type="button" title="Fetch live data again instead of the 10-minute cache">Refresh data</button>
-  <span id="status" class="muted" aria-live="polite"></span>
-  <button id="save" type="button" class="primary">Save</button>
+  <button id="wizard-open" type="button" class="plain" data-icon="wand" title="Templates and setup, step by step"><span>Assistant</span></button>
+  <button id="command-open" type="button" class="plain" data-icon="search" title="Find anything (Ctrl+K)"><span>Find</span><kbd>Ctrl K</kbd></button>
+  <span class="pair">
+    <button id="undo" type="button" class="round" data-icon="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+    <button id="redo" type="button" class="round" data-icon="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+  </span>
+  <span id="status" aria-live="polite"></span>
+  <button id="save" type="button" class="primary" title="Save (Ctrl+S)">Save</button>
 </header>
-<div id="banner" class="banner" hidden></div>
 <main>
-  <aside id="palette" aria-label="Modules">
-    <h2>Modules</h2>
-    <p class="muted small">Drag onto the panel, or click to add.</p>
-    <ul id="module-list"></ul>
+  <aside id="gallery" class="panel" aria-label="Gallery">
+    <div class="head"><h2>Gallery</h2></div>
+    <p class="muted">Drag one onto the page, or click it.</p>
+    <div id="gallery-list"></div>
   </aside>
-  <section id="stage" aria-label="Panel">
-    <div id="page">
-      <img id="pixels" alt="">
-      <canvas id="paper"></canvas>
-      <div id="gridlines"></div>
-      <div id="tiles"></div>
-      <div id="info-area" hidden><span>info line</span></div>
+  <section id="stage" aria-label="Page">
+    <div id="frame">
+      <div id="mat">
+        <div id="page">
+          <img id="pixels" alt="">
+          <canvas id="paper"></canvas>
+          <div id="tiles"></div>
+          <button id="free" type="button" data-icon="add" hidden><span>Add something here</span></button>
+          <div id="slot" hidden></div>
+          <div id="flash"></div>
+        </div>
+      </div>
     </div>
-    <div id="busy" hidden>rendering…</div>
-    <ul id="tile-list" aria-label="Tiles"></ul>
+    <div id="tile-bar" role="toolbar" aria-label="Selected tile" hidden></div>
   </section>
-  <aside id="inspector" aria-label="Settings"></aside>
+  <aside id="inspector" class="panel" aria-label="Settings"></aside>
 </main>
+<div id="view-bar" role="toolbar" aria-label="View">
+  <div class="views" role="group" aria-label="Size">
+    <button id="view-wall" type="button" title="As it hangs on the wall">Wall</button>
+    <button id="view-real" type="button" title="About as large as the real panel">Real size</button>
+    <button id="view-pixels" type="button" title="Every pixel of the panel">Pixels</button>
+  </div>
+  <button id="light" type="button" class="round" title="Day or evening light" aria-label="Switch the light"></button>
+  <button id="refresh" type="button" class="round" data-icon="reload" title="Fetch live data again (it is kept for 10 minutes)" aria-label="Fetch live data again"></button>
+</div>
+<div id="bin" data-icon="trash">Drop here to remove</div>
+<nav id="tabs" aria-label="Sheets">
+  <button type="button" data-sheet="gallery" data-icon="add">Add</button>
+  <button type="button" data-sheet="inspector" data-icon="page">Page</button>
+</nav>
+<div id="hand" aria-hidden="true" hidden></div>
+<div id="toast" role="status" hidden></div>
+<p id="said" class="unseen" role="status"></p>
 <dialog id="wizard" aria-label="Assistant">
-  <p class="muted small" id="wizard-step"></p>
+  <ol id="wizard-steps"></ol>
   <div id="wizard-body"></div>
   <div class="actions">
-    <button id="wizard-back" type="button">Back</button>
+    <button id="wizard-skip" type="button" class="quiet">Close</button>
     <span class="spacer"></span>
-    <button id="wizard-skip" type="button">Close</button>
+    <button id="wizard-back" type="button">Back</button>
     <button id="wizard-next" type="button" class="primary">Next</button>
   </div>
 </dialog>
 <dialog id="display-dialog" aria-label="Choose your display">
-  <h3>Which display do you have?</h3>
-  <p class="muted small">The size and colours are on the box; V1/V2 is on a sticker on the back of the panel.</p>
-  <input id="display-search" type="search" placeholder="Search, e.g. 7.5 red" aria-label="Search displays">
+  <h2>Which display do you have?</h2>
+  <p id="display-unknown" class="err"></p>
+  <p class="muted">Size and colours are on the box, V1 or V2 on a sticker on the back.</p>
   <div id="display-list"></div>
   <div class="actions"><button id="display-close" type="button">Cancel</button></div>
+</dialog>
+<dialog id="command" aria-label="Find anything">
+  <input id="command-search" type="search" placeholder="Add, change, find…" aria-label="Find anything" role="combobox" aria-expanded="true" aria-controls="command-list" autocomplete="off">
+  <div id="command-list" role="listbox"></div>
 </dialog>
 </body>
 </html>

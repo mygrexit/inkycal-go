@@ -2,12 +2,14 @@
 package config
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"inkycal/internal/layout"
 	"inkycal/internal/problem"
@@ -35,6 +37,7 @@ type Settings struct {
 	Grid                *layout.Grid  `json:"grid"`       // grid layouts: cells per module instead of stacking
 	ColourInk           string        `json:"colour_ink"` // "red" or "yellow": what the colour layer looks like (builder preview)
 	Theme               *Style        `json:"theme"`      // page look; modules may override it with "style"
+	VCOM                AnyText       `json:"vcom"`       // IT8951 panels: the voltage printed on the cable
 	Modules             []ModuleEntry `json:"modules"`
 
 	// Warnings are problems Load worked around for the whole page (a broken theme).
@@ -50,7 +53,7 @@ func (s *Settings) Dir() string { return s.dir }
 func (s *Settings) SetDir(dir string) { s.dir = dir }
 
 type ModuleEntry struct {
-	Position int             `json:"position"`
+	Position FlexInt         `json:"position"`
 	Name     string          `json:"name"`
 	Config   json.RawMessage `json:"config"`
 }
@@ -85,16 +88,29 @@ func ParseCommon(raw json.RawMessage) (Common, error) {
 // stay as far as they decoded, without defaults.
 func decodeCommon(raw json.RawMessage) (Common, error) {
 	var c Common
-	if err := json.Unmarshal(raw, &c); err != nil {
+	err := json.Unmarshal(raw, &c)
+	c.limit() // the hint of a broken tile is drawn in its size too
+	if err != nil {
 		return c, err
 	}
-	if c.FontSize == 0 {
+	if c.FontSize <= 0 {
 		c.FontSize = 14
 	}
 	if c.Language == "" {
 		c.Language = "en"
 	}
 	return c, nil
+}
+
+// limit cuts numbers that no panel needs: a typo would use up the memory while drawing.
+func (c *Common) limit() {
+	const size, font = 2000, 500
+	for i := range c.Size {
+		c.Size[i] = min(c.Size[i], size)
+	}
+	c.PaddingX = max(-size, min(c.PaddingX, size))
+	c.PaddingY = max(-size, min(c.PaddingY, size))
+	c.FontSize = min(c.FontSize, font)
 }
 
 // WithSize sets the section size (grid layouts) and checks it against the padding.
@@ -118,13 +134,12 @@ func Load(path string) (*Settings, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := decode(data, path)
+	s, badTheme, err := decode(data, path)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Theme.validate(); err != nil {
-		s.Warnings = append(s.Warnings, fmt.Sprintf("theme: %v – using the default look", err))
-		s.Theme = nil
+	if badTheme != nil {
+		s.Warnings = append(s.Warnings, fmt.Sprintf("theme: %v – using the default look", badTheme))
 	}
 	s.dir = filepath.Dir(path)
 	return s, nil
@@ -134,12 +149,12 @@ func Load(path string) (*Settings, error) {
 // Load it is strict: it rejects a broken theme and any tile that cannot be placed or has
 // a broken style, so the builder never saves one.
 func Parse(data []byte, name string) (*Settings, error) {
-	s, err := decode(data, name)
+	s, badTheme, err := decode(data, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Theme.validate(); err != nil {
-		return nil, problem.Mark(problem.Style, fmt.Errorf("theme: %w", err))
+	if badTheme != nil {
+		return nil, problem.Mark(problem.Style, fmt.Errorf("theme: %w", badTheme))
 	}
 	_, tiles, err := s.Tiles()
 	if err != nil {
@@ -157,11 +172,21 @@ func Parse(data []byte, name string) (*Settings, error) {
 }
 
 // decode reads settings.json content, fills in defaults and checks the page-wide keys.
-func decode(data []byte, name string) (*Settings, error) {
+// badTheme is why the theme was left out, for the caller to judge.
+func decode(data []byte, name string) (_ *Settings, badTheme, err error) {
 	var s Settings
-	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, problem.Mark(problem.BadSetting, fmt.Errorf("%s: %w", name, err))
+	type file struct {
+		*Settings
+		Theme     json.RawMessage `json:"theme"` // decoded on its own: a wrong type in it must not fail the page
+		UpperVCOM AnyText         `json:"VCOM"`  // older files; read when "vcom" is not there
 	}
+	f := file{Settings: &s}
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // Windows editors put a byte order mark first
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, nil, problem.Mark(problem.BadSetting, fmt.Errorf("%s: %w", name, err))
+	}
+	s.VCOM = cmp.Or(s.VCOM, f.UpperVCOM)
+	s.Theme, badTheme = decodeTheme(f.Theme)
 	if s.UpdateInterval <= 0 {
 		s.UpdateInterval = 60
 	}
@@ -172,28 +197,41 @@ func decode(data []byte, name string) (*Settings, error) {
 		s.CalibrationCycles = 3
 	}
 	if s.Orientation != 0 && s.Orientation != 180 {
-		return nil, fmt.Errorf("orientation must be 0 or 180, got %d", s.Orientation)
+		return nil, nil, fmt.Errorf("orientation must be 0 or 180, got %d", s.Orientation)
 	}
 	if s.Model == "" {
-		return nil, errors.New("model is missing") // page-wide: no tile advice fits
+		return nil, nil, errors.New("model is missing") // page-wide: no tile advice fits
 	}
 	if _, err := schedule.ParseTimes(s.UpdateTimes); err != nil {
+		return nil, nil, err
+	}
+	slices.SortStableFunc(s.Modules, func(a, b ModuleEntry) int { return cmp.Compare(a.Position, b.Position) })
+	return &s, badTheme, nil
+}
+
+// decodeTheme reads and checks the page's look; raw is empty without one.
+func decodeTheme(raw json.RawMessage) (*Style, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var st *Style
+	if err := json.Unmarshal(raw, &st); err != nil {
 		return nil, err
 	}
-	sort.SliceStable(s.Modules, func(i, j int) bool { return s.Modules[i].Position < s.Modules[j].Position })
-	return &s, nil
+	if err := st.validate(); err != nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 // FindSettings returns explicit if set, else $INKYCAL_SETTINGS_PATH, else the first existing SearchPaths entry.
 func FindSettings(explicit string) (string, error) {
-	candidates := []string{}
-	if explicit != "" {
-		candidates = append(candidates, explicit)
-	} else {
+	candidates := []string{explicit}
+	if explicit == "" {
+		candidates = SearchPaths
 		if env := os.Getenv("INKYCAL_SETTINGS_PATH"); env != "" {
-			candidates = append(candidates, env)
+			candidates = append([]string{env}, SearchPaths...)
 		}
-		candidates = append(candidates, SearchPaths...)
 	}
 	for _, p := range candidates {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {

@@ -34,6 +34,7 @@ type Field struct {
 	Key      string            `json:"key"`
 	Label    string            `json:"label"`
 	Help     string            `json:"help,omitempty"`
+	Ask      string            `json:"ask,omitempty"` // the button on a tile that cannot do without it
 	Kind     FieldKind         `json:"kind"`
 	Default  any               `json:"default,omitempty"`
 	Options  []any             `json:"options,omitempty"`
@@ -50,7 +51,6 @@ type Meta struct {
 	Title       string  `json:"title"` // shown in the builder
 	Description string  `json:"description"`
 	Group       string  `json:"group"` // palette section: weather, calendar, info, pictures, custom
-	Icon        string  `json:"icon"`  // one emoji for the palette
 	MinW        int     `json:"min_w"` // inner pixels
 	MinH        int     `json:"min_h"`
 	Fields      []Field `json:"fields"`
@@ -91,6 +91,3 @@ var AutoFont = FontRule{HDiv: 9, WDiv: 40, Min: 12, Max: 32}
 func (r FontRule) Size(innerW, innerH int) int {
 	return max(r.Min, min(r.Max, innerH/r.HDiv, innerW/r.WDiv))
 }
-
-// AutoFontSize suggests a body size for a module's inner area (AutoFont).
-func AutoFontSize(innerW, innerH int) int { return AutoFont.Size(innerW, innerH) }

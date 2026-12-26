@@ -1,7 +1,8 @@
 package app
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/agenda"
@@ -40,6 +41,6 @@ var Catalog = func() []modules.Meta {
 	for i, d := range Defs {
 		ms[i] = d.Meta
 	}
-	sort.Slice(ms, func(i, j int) bool { return ms[i].Title < ms[j].Title })
+	slices.SortFunc(ms, func(a, b modules.Meta) int { return cmp.Compare(a.Title, b.Title) })
 	return ms
 }()

@@ -28,8 +28,8 @@ func (c *Canvas) Recolor(m InkMap) {
 	if m == DefaultInks {
 		return
 	}
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			ink := m.Paper
 			switch black, colour := c.InkAt(x, y); {
 			case colour:
@@ -40,20 +40,6 @@ func (c *Canvas) Recolor(m InkMap) {
 			b, col := layerValues(ink)
 			c.Black.SetGray(x, y, color.Gray{Y: b})
 			c.Colour.SetGray(x, y, color.Gray{Y: col})
-		}
-	}
-}
-
-// PasteOpaque copies src including its paper, so white ink on a dark tile survives.
-func (c *Canvas) PasteOpaque(src *Canvas, x, y int) {
-	for sy := 0; sy < src.H; sy++ {
-		for sx := 0; sx < src.W; sx++ {
-			dx, dy := x+sx, y+sy
-			if dx < 0 || dy < 0 || dx >= c.W || dy >= c.H {
-				continue
-			}
-			c.Black.SetGray(dx, dy, src.Black.GrayAt(sx, sy))
-			c.Colour.SetGray(dx, dy, src.Colour.GrayAt(sx, sy))
 		}
 	}
 }

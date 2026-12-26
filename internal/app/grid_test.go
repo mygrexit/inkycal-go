@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 
@@ -19,7 +19,7 @@ func gridOptions(t *testing.T, cells ...string) *Options {
 	o.Settings.Dividers = true
 	names := []string{"Dot", "Dot", "Fail"}
 	for i, c := range cells {
-		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: i + 1, Name: names[i],
+		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: config.FlexInt(i + 1), Name: names[i],
 			Config: json.RawMessage(`{"cell":` + c + `,"padding_x":10,"padding_y":10}`)})
 	}
 	return o
@@ -74,7 +74,7 @@ func TestComposeGridSizesModulesFromCells(t *testing.T) {
 	if _, err := Compose(context.Background(), o.composeOptions(), o.Now()); err != nil {
 		t.Fatal(err)
 	}
-	sort.Slice(sizes, func(i, j int) bool { return sizes[i][1] > sizes[j][1] })
+	slices.SortFunc(sizes, func(a, b [2]int) int { return b[1] - a[1] })
 	if len(sizes) != 2 || sizes[0] != [2]int{240, 760} || sizes[1] != [2]int{240, 380} {
 		t.Errorf("sizes = %v", sizes)
 	}
@@ -89,7 +89,7 @@ func TestComposeGridBrokenConfigShowsHint(t *testing.T) {
 		`{"cell":[0,0,1,1],"padding_x":300,"padding_y":10}`,
 		`{"cell":[1,0,1,1],"padding_x":"abc"}`,
 	} {
-		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: i + 1, Name: "Dot", Config: json.RawMessage(cfg)})
+		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: config.FlexInt(i + 1), Name: "Dot", Config: json.RawMessage(cfg)})
 	}
 	got, err := Compose(context.Background(), o.composeOptions(), o.Now())
 	if err != nil {

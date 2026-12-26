@@ -3,17 +3,9 @@ package calendar
 import (
 	"testing"
 	"time"
-	_ "time/tzdata"
-)
 
-func berlin(t *testing.T) *time.Location {
-	t.Helper()
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return loc
-}
+	"inkycal/internal/testkit"
+)
 
 func TestMonthGridMondayStart(t *testing.T) {
 	weeks := monthGrid(2026, time.October, time.Monday) // 1 Oct 2026 is a Thursday
@@ -40,7 +32,7 @@ func TestMonthGridSundayStartAndFourWeeks(t *testing.T) {
 }
 
 func TestWeekStartDate(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	sat := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	if got := weekStartDate(sat, time.Monday); !got.Equal(time.Date(2026, 10, 5, 0, 0, 0, 0, loc)) {
 		t.Errorf("monday start = %v", got)

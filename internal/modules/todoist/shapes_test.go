@@ -1,28 +1,27 @@
 package todoist
 
 import (
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"testing"
 	"time"
 
 	"inkycal/internal/config"
-	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func TestShapes(t *testing.T) {
-	loc := berlin(t)
-	serveTodoist(t, func(w http.ResponseWriter, r *http.Request) {
+	loc := testkit.Berlin(t)
+	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/projects":
-			io.WriteString(w, `{"results":[{"id":"p1","name":"Inbox"}],"next_cursor":null}`)
-		case "/tasks":
-			io.WriteString(w, `{"results":[
+		case "/api/v1/projects":
+			testkit.Reply(w, `{"results":[{"id":"p1","name":"Inbox"}],"next_cursor":null}`)
+		case "/api/v1/tasks":
+			testkit.Reply(w, `{"results":[
 				{"content":"Kita-Anmeldung abgeben","project_id":"p1","priority":4,"due":{"date":"2026-10-09"}},
 				{"content":"Milch und Brot","project_id":"p1","priority":1,"due":{"date":"2026-10-10"}},
 				{"content":"Winterreifen aufziehen lassen","project_id":"p1","priority":1,"due":{"date":"2026-10-14"}},
@@ -31,12 +30,12 @@ func TestShapes(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	})
+	}))
 	modulestest.Shapes(t, Meta, func(c config.Common) (*render.Canvas, error) {
 		m, err := Def.New(c, json.RawMessage(`{"api_key":"tok"}`))
 		if err != nil {
 			return nil, err
 		}
-		return m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 10, 9, 0, 0, 0, loc), Loc: loc, Fetch: fetch.New("")})
+		return m.Generate(t.Context(), &modules.Env{Now: time.Date(2026, 10, 10, 9, 0, 0, 0, loc), Loc: loc, Fetch: fc})
 	})
 }

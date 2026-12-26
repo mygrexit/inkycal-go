@@ -1,0 +1,14 @@
+{
+  "model": "epd_12_in_48_colour_V2",
+  "update_times": ["06:00", "12:00", "18:00"],
+  "orientation": 0,
+  "info_section": false,
+  "dividers": true,
+  "grid": {"columns": 12, "rows": 16},
+  "modules": [
+    {"position": 1, "name": "Weather", "config": {"cell": [0, 0, 12, 4], "size": [984, 326], "padding_x": 40, "padding_y": 18, "fontsize": 24, "language": "en", "provider": "open-meteo", "location": "Hillside,DE", "latitude": 50.5, "longitude": 9.5}},
+    {"position": 2, "name": "Calendar", "config": {"cell": [0, 4, 12, 7], "size": [984, 571], "padding_x": 40, "padding_y": 18, "fontsize": 22, "language": "en", "ical_urls": "https://calendar.example/family.ics"}},
+    {"position": 3, "name": "Todoist", "config": {"cell": [0, 11, 12, 3], "size": [984, 244], "padding_x": 40, "padding_y": 18, "fontsize": 22, "language": "en", "api_key": "sample"}},
+    {"position": 4, "name": "Greek", "config": {"cell": [0, 14, 12, 2], "size": [984, 163], "padding_x": 40, "padding_y": 14, "fontsize": 22, "language": "en"}}
+  ]
+}

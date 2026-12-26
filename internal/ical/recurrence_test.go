@@ -1,9 +1,13 @@
 package ical
 
 import (
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 // Expected dates come from python-dateutil, which upstream Inkycal uses.
@@ -92,13 +96,10 @@ END:VCALENDAR
 `
 
 func TestRecurrenceMatchesDateutil(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 1, 0, 0, 0, 0, loc)
 	to := time.Date(2027, 2, 1, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(recurrenceICS), from, to, loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(recurrenceICS), from, to, loc)
 	got := map[string][]string{}
 	for _, e := range ev {
 		got[e.Title] = append(got[e.Title], e.Start.Format("01-02 15:04"))
@@ -141,29 +142,108 @@ func TestRecurrenceMatchesDateutil(t *testing.T) {
 	}
 }
 
-func TestParseLineQuotesAndFolding(t *testing.T) {
-	loc := berlin(t)
-	ics := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;TZID=\"Europe/Berlin\":20261016T090000\r\nSUMMARY:Lange Be\r\n sprechung\\, mit Komma\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-	from := time.Date(2026, 10, 16, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 1), loc)
-	if err != nil || len(ev) != 1 {
-		t.Fatalf("%v %+v", err, ev)
-	}
-	if ev[0].Title != "Lange Besprechung, mit Komma" || ev[0].Start.Hour() != 9 {
-		t.Errorf("%q at %s", ev[0].Title, ev[0].Start)
+// Extra dates may be written as periods; the start of each is the date.
+func TestExtraDatesAsPeriods(t *testing.T) {
+	events := "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261005T180000\nDURATION:PT1H\n" +
+		"RDATE;VALUE=PERIOD;TZID=Europe/Berlin:20261012T180000/PT1H,20261013T170000/20261013T180000\nSUMMARY:Training\nEND:VEVENT\n"
+	got := listed(t, events, time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t)), 7)
+	if want := "12 Oct 18:00 – 12 Oct 19:00 Training\n13 Oct 17:00 – 13 Oct 18:00 Training"; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 
-func TestParseDuration(t *testing.T) {
-	for in, want := range map[string]time.Duration{
-		"PT1H30M": 90 * time.Minute, "P1D": 24 * time.Hour, "P1W": 7 * 24 * time.Hour,
-		"-PT15M": -15 * time.Minute, "P1DT2H": 26 * time.Hour,
+// P1D ends at the same time on the next day, also when the clocks change; PT24H does not.
+func TestDurationInDaysAcrossDST(t *testing.T) {
+	loc := testkit.Berlin(t)
+	for dur, want := range map[string]string{
+		"P1D":    "28 Mar 10:00 – 29 Mar 10:00 Dienst",
+		"P1DT2H": "28 Mar 10:00 – 29 Mar 12:00 Dienst",
+		"PT24H":  "28 Mar 10:00 – 29 Mar 11:00 Dienst",
 	} {
-		if got, err := parseDuration(in); err != nil || got != want {
-			t.Errorf("%s → %v %v", in, got, err)
+		events := "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20260328T100000\nDURATION:" + dur + "\nSUMMARY:Dienst\nEND:VEVENT\n"
+		if got := listed(t, events, time.Date(2026, 3, 28, 0, 0, 0, 0, loc), 1); got != want {
+			t.Errorf("%s: got %q, want %q", dur, got, want)
 		}
 	}
-	if _, err := parseDuration("1H"); err == nil {
-		t.Error("garbage accepted")
+}
+
+// A rule whose interval steps past its BYHOUR, BYMINUTE or BYSECOND for ever has no
+// date but DTSTART; looking for the next one must end.
+func TestImpossibleRuleEnds(t *testing.T) {
+	for _, c := range []struct{ rule, want string }{
+		{"FREQ=HOURLY;INTERVAL=24;BYHOUR=9", "12 Oct 08:00"},
+		{"FREQ=MINUTELY;INTERVAL=120;BYMINUTE=30", "12 Oct 08:00"},
+		{"FREQ=MINUTELY;INTERVAL=1440;BYHOUR=9", "12 Oct 08:00"},
+		{"FREQ=SECONDLY;INTERVAL=60;BYSECOND=30", "12 Oct 08:00"},
+		{"FREQ=HOURLY;INTERVAL=5;BYHOUR=9", "12 Oct 08:00, 13 Oct 09:00"},
+		{"FREQ=HOURLY;INTERVAL=24;BYMINUTE=30", "12 Oct 08:00, 12 Oct 08:30, 13 Oct 08:30"}, // BYMINUTE adds times here
+		{"FREQ=MINUTELY;INTERVAL=90;BYHOUR=9,11", "12 Oct 08:00, 12 Oct 09:30, 12 Oct 11:00, 13 Oct 09:30, 13 Oct 11:00"},
+	} {
+		start := time.Date(2026, 10, 12, 8, 0, 0, 0, testkit.Berlin(t))
+		got := make(chan string, 1)
+		go func() {
+			e := vevent{start: start, rrule: c.rule}
+			dates, err := e.occurrences(start, start.AddDate(0, 0, 2))
+			var out []string
+			for _, d := range dates {
+				out = append(out, d.Format("2 Jan 15:04"))
+			}
+			if err != nil {
+				out = append(out, err.Error())
+			}
+			got <- strings.Join(out, ", ")
+		}()
+		select {
+		case g := <-got:
+			if g != c.want {
+				t.Errorf("%s: %s, want %s", c.rule, g, c.want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: still looking for a date", c.rule)
+		}
+	}
+}
+
+// Apple dates the birthday of a contact without a year of birth to 1604; rrule-go ends a
+// rule without UNTIL 292 years after its start.
+func TestBirthdayWithoutYear(t *testing.T) {
+	const events = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:16041012\nDTEND;VALUE=DATE:16041013\nRRULE:FREQ=YEARLY\nSUMMARY:Geburtstag\nEND:VEVENT\n"
+	day := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	if got, want := listed(t, events, day, 1), "12 Oct – 13 Oct Geburtstag"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A typo in a rule must not end the program: it would leave the panel without a wake alarm.
+func TestAbsurdInterval(t *testing.T) {
+	day := time.Date(2026, 10, 2, 0, 0, 0, 0, testkit.Berlin(t))
+	for _, freq := range []string{"YEARLY", "MONTHLY", "WEEKLY", "DAILY", "HOURLY", "MINUTELY", "SECONDLY"} {
+		events := fmt.Sprintf("BEGIN:VEVENT\nDTSTART:20261002T080000\nRRULE:FREQ=%s;INTERVAL=%d\nSUMMARY:x\nEND:VEVENT\n", freq, math.MaxInt)
+		if got, want := listed(t, events, day, 7), "2 Oct 08:00 – 2 Oct 08:00 x"; got != want {
+			t.Errorf("%s: got %q, want %q", freq, got, want)
+		}
+	}
+}
+
+// The end of an all-day series should be a date. Programs that write a time mean the day
+// it names, or midnight on the panel's clock put into UTC (Exchange).
+func TestAllDaySeriesEndsOnItsLastDay(t *testing.T) {
+	for _, c := range []struct{ zone, until string }{
+		{"Europe/Berlin", "20261005"}, {"Europe/Berlin", "20261005T000000"},
+		{"Europe/Berlin", "20261005T000000Z"}, {"Europe/Berlin", "20261005T235959Z"},
+		{"Europe/Berlin", "20261004T220000Z"},
+		{"America/New_York", "20261005"}, {"America/New_York", "20261005T000000"},
+		{"America/New_York", "20261005T000000Z"}, {"America/New_York", "20261005T235959Z"},
+		{"America/New_York", "20261005T040000Z"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261001\nRRULE:FREQ=DAILY;UNTIL=" + c.until + "\nSUMMARY:Messe\nEND:VEVENT\n"
+		got := listed(t, events, time.Date(2026, 10, 4, 0, 0, 0, 0, loc), 7)
+		if want := "4 Oct – 5 Oct Messe\n5 Oct – 6 Oct Messe"; got != want {
+			t.Errorf("%s until %s: got\n%s\nwant\n%s", c.zone, c.until, got, want)
+		}
 	}
 }

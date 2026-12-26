@@ -3,12 +3,15 @@ package render
 import (
 	"strings"
 	"testing"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
 )
 
 func inkBox(c *Canvas) (x0, y0, x1, y1 int, ok bool) {
 	x0, y0 = c.W, c.H
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			if b, col := c.InkAt(x, y); b || col {
 				x0, y0, x1, y1, ok = min(x0, x), min(y0, y), max(x1, x), max(y1, y), true
 			}
@@ -66,6 +69,68 @@ func TestFit(t *testing.T) {
 	}
 	if c.Fit("abc", st, 2) != "" {
 		t.Error("expected empty result")
+	}
+}
+
+// Fit keeps the longest beginning that fits: the same one as trying every cut from the end.
+func TestFitKeepsTheLongestBeginning(t *testing.T) {
+	longest := func(c *Canvas, s string, st Style, maxW int) string {
+		if c.Advance(s, st) <= maxW {
+			return s
+		}
+		r := []rune(s)
+		for n := len(r) - 1; n > 0; n-- {
+			if t := strings.TrimRight(string(r[:n]), " ") + "…"; c.Advance(t, st) <= maxW {
+				return t
+			}
+		}
+		return ""
+	}
+	for name, theme := range map[string]*Theme{"default": nil, "serif": {Fonts: Pair("serif")}, "mono": {Fonts: Pair("mono")}} {
+		c := NewThemedCanvas(10, 10, FontDefault, 20, theme)
+		for _, s := range []string{
+			"", " ", "a", "Müllabfuhr und Elternabend", "  two  spaces   inside  ", "AVAVAV To. Ty, P.",
+			"e\u0301e\u0301e\u0301 Ωμέγα", "東京都は本日", "broken \xff\xfe bytes", "……… …", "tab\tand\nline",
+		} {
+			for _, st := range []Style{{FontRegular, 9}, {FontDefault, 14}, {FontDisplay, 20}} {
+				for maxW := -1; maxW <= c.Advance(s, st)+1; maxW++ {
+					if got, want := c.Fit(s, st, maxW), longest(c, s, st, maxW); got != want {
+						t.Fatalf("%s font, %+v: Fit(%q, %d) = %q, want %q", name, st, s, maxW, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// countingFace counts the characters measured.
+type countingFace struct {
+	font.Face
+	n int
+}
+
+func (f *countingFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) {
+	f.n++
+	return f.Face.GlyphAdvance(r)
+}
+
+// A text without spaces (base64, Chinese, Japanese) is one long word. Measuring it must
+// not cost more than a few passes, or a wake hangs for minutes.
+func TestLongWordIsMeasuredAFewTimesOnly(t *testing.T) {
+	const size = 2_000
+	word := strings.Repeat("x", size)
+	c := NewCanvas(10, 10, FontDefault, 14)
+	st := Style{FontRegular, 14}
+	face := &countingFace{Face: c.face(st.Font, st.Size)}
+	c.faces[faceKey{st.Font, st.Size}] = face
+	for name, set := range map[string]func(){
+		"Fit":       func() { c.Fit(word, st, 400) },
+		"WrapStyle": func() { c.WrapStyle("a "+word+" b "+word+" c d", st, 400, 400) },
+	} {
+		face.n = 0
+		if set(); face.n > 10*size {
+			t.Errorf("%s measured %d characters for words of %d", name, face.n, size)
+		}
 	}
 }
 

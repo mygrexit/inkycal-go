@@ -2,8 +2,9 @@
 package agenda
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"time"
 
 	"inkycal/internal/config"
@@ -28,15 +29,9 @@ type Agenda struct {
 
 // Def builds Agenda; defaults match the Python module.
 var Def = modules.Define(Meta, func(c config.Common, s settings) (modules.Module, error) {
-	if s.DateFormat == "" {
-		s.DateFormat = "ddd D MMM"
-	}
-	if s.TimeFormat == "" {
-		s.TimeFormat = "HH:mm"
-	}
-	if s.Columns == 0 {
-		s.Columns = 1
-	}
+	s.DateFormat = cmp.Or(s.DateFormat, "ddd D MMM")
+	s.TimeFormat = cmp.Or(s.TimeFormat, "HH:mm")
+	s.Columns = cmp.Or(s.Columns, 1)
 	if s.Columns < 1 || s.Columns > 2 {
 		return nil, modules.Bad("columns must be 1 or 2, got %d", s.Columns)
 	}
@@ -55,7 +50,7 @@ type item struct {
 func buildItems(today time.Time, days int, events []ical.Event, dateFmt, lang string) []item {
 	var items []item
 	for i := range days {
-		d := today.AddDate(0, 0, i)
+		d := timefmt.Day(today, i)
 		items = append(items, item{isDate: true, title: timefmt.Format(d, dateFmt, lang), start: d})
 	}
 	for _, e := range events {
@@ -67,40 +62,40 @@ func buildItems(today time.Time, days int, events []ical.Event, dateFmt, lang st
 		}
 		return it.start
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		ki, kj := key(items[i]), key(items[j])
-		if !ki.Equal(kj) {
-			return ki.Before(kj)
-		}
-		return items[i].isDate && !items[j].isDate
-	})
+	// Stable, so a header stays in front of the events of its time.
+	slices.SortStableFunc(items, func(a, b item) int { return key(a).Compare(key(b)) })
 	return items
 }
 
 type row struct {
-	isDate bool
-	text   string
-	start  time.Time
-	allDay bool
-	col    int
-	y, h   int
+	item
+	lines []string // an event's title, wrapped
+	col   int
+	y, h  int
 }
 
 // layout places items into columns: a date header is never left alone at the bottom of a
 // column, and a column that starts with an event repeats the current date header.
 func layout(items []item, cv *render.Canvas, lh, colH, cols, titleWidth int) []row {
-	height := func(it item) int {
+	var st render.Style
+	st.Font, st.Size = cv.Font()
+	// A title may fill a column below its date but not more: a longer one would fit
+	// nowhere and end the list.
+	most := max(1, colH/lh-1)
+	wrap := func(it item) []string {
 		if it.isDate {
-			return lh
+			return nil
 		}
-		return max(1, len(cv.Wrap(it.title, titleWidth))) * lh
+		return cv.Clip(cv.Wrap(it.title, titleWidth), most, st, titleWidth)
 	}
+	height := func(lines []string) int { return max(1, len(lines)) * lh }
 	var rows []row
 	col, y := 0, 0
 	lastDate := ""
 	for i, it := range items {
-		h := height(it)
-		force := it.isDate && i+1 < len(items) && !items[i+1].isDate && y+h+height(items[i+1]) > colH
+		lines := wrap(it)
+		h := height(lines)
+		force := it.isDate && y > 0 && i+1 < len(items) && !items[i+1].isDate && y+h+height(wrap(items[i+1])) > colH
 		if force || y+h > colH {
 			col++
 			y = 0
@@ -108,14 +103,14 @@ func layout(items []item, cv *render.Canvas, lh, colH, cols, titleWidth int) []r
 				break
 			}
 			if !it.isDate && lastDate != "" {
-				rows = append(rows, row{isDate: true, text: lastDate, col: col, y: 0, h: lh})
+				rows = append(rows, row{item: item{isDate: true, title: lastDate}, col: col, h: lh})
 				y = lh
 			}
 		}
 		if it.isDate {
 			lastDate = it.title
 		}
-		rows = append(rows, row{isDate: it.isDate, text: it.title, start: it.start, allDay: it.allDay, col: col, y: y, h: h})
+		rows = append(rows, row{item: it, lines: lines, col: col, y: y, h: h})
 		y += h
 	}
 	return rows
@@ -134,9 +129,8 @@ func (a *Agenda) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 	colW := (w - (cols-1)*gutter) / cols
 	days := (h / lh) * cols
 
-	y, m, d := env.Now.Date()
-	today := time.Date(y, m, d, 0, 0, 0, 0, env.Loc)
-	events, stale, err := ical.Load(ctx, env.Fetch, a.s.ICalURLs, a.s.ICalFiles, today, today.AddDate(0, 0, days-1), env.Loc)
+	today := timefmt.Day(env.Now, 0)
+	events, stale, err := ical.Load(ctx, env.Fetch, a.s.ICalURLs, a.s.ICalFiles, today, timefmt.Day(today, days), env.Loc)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +160,7 @@ func (a *Agenda) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 		x0 := r.col * (colW + gutter)
 		if r.isDate {
 			cv.HLine(x0, x0+colW-1, r.y, render.InkColour)
-			cv.Write(x0, r.y, dateWidth, r.h, r.text, left)
+			cv.Write(x0, r.y, dateWidth, r.h, r.title, left)
 			continue
 		}
 		if r.allDay {
@@ -175,7 +169,10 @@ func (a *Agenda) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 			cv.Write(x0+xTime, r.y, timeWidth, lh, timefmt.Format(r.start, a.s.TimeFormat, lang), render.TextOpts{Align: render.AlignRight})
 		}
 		cv.Write(x0+xEvent, r.y, bulletWidth, lh, bullet, left)
-		cv.Write(x0+xEvent+bulletWidth, r.y, titleWidth, r.h, r.text, left)
+		// Line by line: Write spaces the lines of one text wider than the lh the row reserves.
+		for i, line := range r.lines {
+			cv.Write(x0+xEvent+bulletWidth, r.y+i*lh, titleWidth, lh, line, left)
+		}
 	}
 	return cv, nil
 }

@@ -30,8 +30,17 @@ test("effective merges tile over page, field by field", () => {
 });
 
 test("matchPreset recognises preset colours", () => {
-  assert.equal(matchPreset({ paper: "black", ink: "white", accent: "colour" }), "inverted");
-  assert.equal(matchPreset({ paper: "white", ink: "colour", accent: "colour" }), "custom");
+  assert.equal(matchPreset({ paper: "black", ink: "white", accent: "colour" }, "bwr"), "inverted");
+  assert.equal(matchPreset({ paper: "white", ink: "colour", accent: "colour" }, "bwr"), "custom");
+});
+
+test("the preset chosen is the one shown as chosen, on every kind of panel", () => {
+  for (const inks of ["bw", "bwr", "gray16"]) {
+    for (const p of presetsFor(inks)) assert.equal(matchPreset(p.colors, inks), p.id, `${inks} ${p.id}`);
+    assert.equal(matchPreset({}, inks), "standard", inks);
+  }
+  // red accents on black paper are invisible on a b/w panel, so that is not "Inverted"
+  assert.equal(matchPreset({ paper: "black", ink: "white", accent: "colour" }, "bw"), "custom");
 });
 
 test("cleanStyle drops empty parts so settings.json stays tidy", () => {

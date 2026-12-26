@@ -1,9 +1,9 @@
 package forecast
 
 import (
-	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +13,7 @@ import (
 	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/forecast/forecasttest"
 	"inkycal/internal/problem"
+	"inkycal/internal/testkit"
 )
 
 func serveOpenMeteo(t *testing.T, body string) (*fetch.Client, *http.Request) {
@@ -20,16 +21,16 @@ func serveOpenMeteo(t *testing.T, body string) (*fetch.Client, *http.Request) {
 	var seen http.Request
 	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = *r
-		w.Write([]byte(body))
+		testkit.Reply(w, body)
 	}))
 	return fc, &seen
 }
 
 func TestOpenMeteoMapsToTheSameModel(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	start := time.Date(2026, 10, 13, 6, 0, 0, 0, loc)
 	fc, req := serveOpenMeteo(t, forecasttest.OpenMeteo(start, 12))
-	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(context.Background(), fc, loc, Want{})
+	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(t.Context(), fc, loc, Want{})
 	if err != nil || r.Stale || r.UV != nil {
 		t.Fatalf("err %v stale %v uv %v", err, r.Stale, r.UV)
 	}
@@ -57,11 +58,54 @@ func TestOpenMeteoMapsToTheSameModel(t *testing.T) {
 	}
 }
 
+// Open-Meteo sends null for an hour it has no value for; that is not 0° or a clear sky.
+func TestOpenMeteoLeavesOutHoursWithoutValues(t *testing.T) {
+	loc := testkit.Berlin(t)
+	body := forecasttest.OpenMeteo(time.Date(2026, 10, 13, 6, 0, 0, 0, loc), 12) // slots at 6, 9, 12 and 15
+	for name, gap := range map[string][2]string{
+		"temperature": {"5.0,5.5,6.0", "5.0,null,6.0"},
+		"code":        {`"weather_code":[3,61,61,61,`, `"weather_code":[3,61,61,null,`},
+	} {
+		fc, _ := serveOpenMeteo(t, strings.Replace(body, gap[0], gap[1], 1))
+		r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(t.Context(), fc, loc, Want{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hours []int
+		for _, p := range r.Points {
+			hours = append(hours, p.Time.Hour())
+		}
+		if !slices.Equal(hours, []int{6, 12, 15}) {
+			t.Errorf("no %s at 9: slots at %v, want 6, 12 and 15", name, hours)
+		}
+	}
+}
+
+// An answer without the weather in it gets the same advice as one that is not JSON.
+func TestAnswerWithoutWeatherIsABadResponse(t *testing.T) {
+	coords := Settings{Latitude: ptr(52.5), Longitude: ptr(13.4)}
+	withKey := coords
+	withKey.APIKey = "k"
+	for want, s := range map[string]Settings{
+		"Open-Meteo answer without hourly data":  coords,
+		"current: response has no weather entry": withKey,
+	} {
+		src, err := s.Source("en", Want{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = src.Fetch(t.Context(), fetchtest.Client(t, testkit.Answer(`{}`)), time.UTC)
+		if err == nil || err.Error() != want || problem.Classify(err) != problem.BadResponse {
+			t.Errorf("%v (kind %v), want %q as a bad response", err, problem.Classify(err), want)
+		}
+	}
+}
+
 // Fullweather asks for five days and the UV index, which Open-Meteo has for free.
 func TestOpenMeteoDaysAndUV(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	fc, req := serveOpenMeteo(t, forecasttest.OpenMeteo(time.Date(2026, 10, 13, 6, 0, 0, 0, loc), 5*24))
-	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "en"}.fetch(context.Background(), fc, loc, Want{Days: 5, UV: true})
+	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "en"}.fetch(t.Context(), fc, loc, Want{Days: 5, UV: true})
 	if err != nil {
 		t.Fatal(err)
 	}

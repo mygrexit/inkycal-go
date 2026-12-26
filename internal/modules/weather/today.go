@@ -1,8 +1,6 @@
 package weather
 
 import (
-	"math"
-	"strconv"
 	"time"
 
 	"inkycal/internal/forecast"
@@ -11,16 +9,8 @@ import (
 
 // settings are the display options parsed from settings.json.
 type settings struct {
-	Fahrenheit bool
-	Hour12     bool
-	Lang       string
-}
-
-func (s settings) temp(celsius float64) float64 {
-	if s.Fahrenheit {
-		return forecast.Fahrenheit(celsius)
-	}
-	return celsius
+	forecast.Units
+	Lang string
 }
 
 const maxSlots = 6 // the current observation plus the next 3-hour forecasts of today
@@ -44,22 +34,10 @@ type dayView struct {
 
 // hourLabel names a timeline column: "14" or, with hour_format 12, "2pm".
 func (s settings) hourLabel(t time.Time) string {
-	if !s.Hour12 {
-		return strconv.Itoa(t.Hour())
+	if s.Hour12 {
+		return timefmt.Format(t, "ha", "en")
 	}
-	h := t.Hour() % 12
-	if h == 0 {
-		h = 12
-	}
-	if t.Hour() < 12 {
-		return strconv.Itoa(h) + "am"
-	}
-	return strconv.Itoa(h) + "pm"
-}
-
-func (s settings) roundTemp(celsius float64) string {
-	v := s.temp(celsius)
-	return strconv.Itoa(int(math.Round(v))) + "°"
+	return timefmt.Format(t, "H", "en")
 }
 
 // buildDay condenses current weather and today's forecasts into the band's content.
@@ -68,31 +46,24 @@ func buildDay(s settings, cur forecast.Current, points []forecast.Point, now tim
 	// The first slot is labelled with the hour of the observation, not "now": the
 	// panel is read for hours after the update. Forecasts follow at least 90 minutes
 	// later, so the same hour never appears twice and the columns keep an even rhythm.
-	slots := []slot{{Label: s.hourLabel(now.Add(30 * time.Minute)), Icon: cur.Icon, Temp: s.roundTemp(cur.Temp)}}
+	slots := []slot{{Label: s.hourLabel(now.Add(30 * time.Minute)), Icon: cur.Icon, Temp: s.TempText(cur.Temp)}}
 	for _, p := range points {
 		if !forecast.SameDay(p.Time, now) || !p.Time.After(now) {
 			continue
 		}
-		hi, lo, wind = math.Max(hi, p.Temp), math.Min(lo, p.Temp), math.Max(wind, p.Wind)
+		hi, lo, wind = max(hi, p.Temp), min(lo, p.Temp), max(wind, p.Wind)
 		if len(slots) < maxSlots && p.Time.After(now.Add(90*time.Minute)) {
-			slots = append(slots, slot{Label: s.hourLabel(p.Time), Icon: p.Icon, Temp: s.roundTemp(p.Temp)})
+			slots = append(slots, slot{Label: s.hourLabel(p.Time), Icon: p.Icon, Temp: s.TempText(p.Temp)})
 		}
-	}
-	clock := "H:mm"
-	if s.Hour12 {
-		clock = "h:mm a"
 	}
 	v := dayView{
 		Date:  now,
 		Icon:  forecast.DayIcon(points, cur.Icon, now),
-		Hi:    s.roundTemp(hi),
-		Lo:    s.roundTemp(lo),
+		Hi:    s.TempText(hi),
+		Lo:    s.TempText(lo),
 		Wind:  forecast.WindLevel(wind),
 		Slots: slots,
 	}
-	if !cur.Sunrise.IsZero() { // none in polar day or night
-		v.Sunrise = timefmt.Format(cur.Sunrise.In(now.Location()), clock, "en")
-		v.Sunset = timefmt.Format(cur.Sunset.In(now.Location()), clock, "en")
-	}
+	v.Sunrise, v.Sunset = s.SunTimes(cur)
 	return v
 }

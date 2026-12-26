@@ -1,13 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"image/png"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"inkycal/internal/testkit"
 )
 
 const ics = `BEGIN:VCALENDAR
@@ -24,7 +26,7 @@ END:VCALENDAR
 `
 
 func TestDryRunWritesPreview(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(ics)) }))
+	srv := httptest.NewServer(testkit.Answer(ics))
 	defer srv.Close()
 	dir := t.TempDir()
 	settings := `{"model":"epd_7_in_5_v2_colour","update_interval":60,"orientation":0,"info_section":true,
@@ -32,18 +34,17 @@ func TestDryRunWritesPreview(t *testing.T) {
 	  "modules":[{"position":1,"name":"Agenda","config":{"size":[480,760],"ical_urls":"URL",
 	  "ical_files":null,"date_format":"ddd D MMM","time_format":"HH:mm","padding_x":10,"padding_y":10,"fontsize":14,"language":"de"}}]}`
 	sp := filepath.Join(dir, "settings.json")
-	os.WriteFile(sp, []byte(strings.Replace(settings, "URL", srv.URL, 1)), 0o644)
+	testkit.WriteFile(t, sp, strings.Replace(settings, "URL", srv.URL, 1))
 	out := filepath.Join(dir, "preview.png")
 
 	if code := run([]string{"--mode", "dry-run", "--settings", sp, "--out", out, "--state-dir", filepath.Join(dir, "state")}); code != 0 {
 		t.Fatalf("exit code %d", code)
 	}
-	f, err := os.Open(out)
+	data, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	img, err := png.Decode(f)
+	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +65,24 @@ func TestDryRunWritesPreview(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "state", "state.json")); err != nil {
 		t.Error("state not written")
+	}
+}
+
+// The installer has already rendered the page when one asks for a preview: the picture is
+// written although the page did not change.
+func TestDryRunAlwaysWritesPreview(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "settings.json")
+	testkit.WriteFile(t, settings, `{"model":"epd_7_in_5_v2_colour","image_hash":true,"modules":[
+	  {"position":1,"name":"TextToDisplay","config":{"size":[480,800],"text":"hello","padding_x":10,"padding_y":10}}]}`)
+	for _, name := range []string{"first.png", "second.png"} {
+		out := filepath.Join(dir, name)
+		if code := run([]string{"--mode", "dry-run", "--settings", settings, "--out", out, "--state-dir", filepath.Join(dir, "state")}); code != 0 {
+			t.Fatalf("%s: exit code %d", name, code)
+		}
+		if _, err := os.Stat(out); err != nil {
+			t.Error(err)
+		}
 	}
 }
 
@@ -108,7 +127,7 @@ func TestResolveStateDir(t *testing.T) {
 func TestUnknownModelFails(t *testing.T) {
 	dir := t.TempDir()
 	sp := filepath.Join(dir, "settings.json")
-	os.WriteFile(sp, []byte(`{"model":"no_such_panel","modules":[]}`), 0o600)
+	testkit.WriteFile(t, sp, `{"model":"no_such_panel","modules":[]}`)
 	err := runMode("dry-run", sp, filepath.Join(dir, "out.png"), dir, "")
 	if err == nil || !strings.Contains(err.Error(), "no_such_panel") {
 		t.Errorf("err = %v, want unsupported model", err)

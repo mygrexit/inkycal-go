@@ -2,16 +2,19 @@ package calendar
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"inkycal/internal/ical"
+	"inkycal/internal/testkit"
+	"inkycal/internal/timefmt"
 )
 
 func TestEventDays(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	d := func(month time.Month, day, hour int) time.Time {
 		return time.Date(2026, month, day, hour, 0, 0, 0, loc)
 	}
@@ -22,7 +25,7 @@ func TestEventDays(t *testing.T) {
 		{Title: "november", Start: d(11, 3, 10), End: d(11, 3, 11)},
 		{Title: "over midnight", Start: d(10, 20, 22), End: d(10, 21, 2)},
 	}
-	got := eventDays(events, 2026, time.October, loc)
+	got := slices.Sorted(maps.Keys(eventDays(events, 2026, time.October, loc)))
 	want := []int{1, 2, 5, 7, 20, 21}
 	if !slices.Equal(got, want) {
 		t.Errorf("eventDays = %v, want %v", got, want)
@@ -30,7 +33,7 @@ func TestEventDays(t *testing.T) {
 }
 
 func TestBuildEventRows(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	at := func(month time.Month, day, hour int) time.Time {
 		return time.Date(2026, month, day, hour, 0, 0, 0, loc)
@@ -45,7 +48,7 @@ func TestBuildEventRows(t *testing.T) {
 		{Title: "Party", Start: at(10, 17, 20), End: at(10, 18, 0)},
 	}
 
-	rows := buildEventRows(mergeSources(events, nil, false, "en"), now, 10, "D MMM", "HH:mm", "en")
+	rows := buildEventRows(mergeSources(events, nil, false, "en"), now, "D MMM", "HH:mm", "en")
 	if len(rows) != 5 {
 		t.Fatalf("rows = %+v, want 5 rows", rows)
 	}
@@ -69,12 +72,18 @@ func TestBuildEventRows(t *testing.T) {
 	if !rows[0].Today || !rows[1].Today || rows[2].Today {
 		t.Errorf("today flags: %v %v %v", rows[0].Today, rows[1].Today, rows[2].Today)
 	}
+}
 
-	if limited := buildEventRows(mergeSources(events, nil, false, "en"), now, 2, "D MMM", "HH:mm", "en"); len(limited) != 2 {
-		t.Errorf("limit 2 gave %d rows", len(limited))
+// "+ n more" counts the rows, so a full month must not be cut short.
+func TestEveryUpcomingEventIsCounted(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	evs := make([]labeledEvent, 300)
+	for i := range evs {
+		start := now.Add(time.Duration(i+1) * time.Hour)
+		evs[i].Event = ical.Event{Title: "Termin", Start: start, End: start.Add(time.Hour)}
 	}
-	if none := buildEventRows(mergeSources(events, nil, false, "en"), now, -1, "D MMM", "HH:mm", "en"); len(none) != 0 {
-		t.Errorf("negative limit gave %d rows", len(none))
+	if rows := buildEventRows(evs, now, "D MMM", "HH:mm", "en"); len(rows) != len(evs) {
+		t.Errorf("%d rows for %d events", len(rows), len(evs))
 	}
 }
 
@@ -118,17 +127,17 @@ func TestMergeSourcesWithoutDedupeOrLabels(t *testing.T) {
 func TestBuildEventRowsCarriesLabel(t *testing.T) {
 	now := time.Date(2026, 10, 13, 8, 0, 0, 0, time.UTC)
 	ev := []labeledEvent{{Event: ical.Event{Title: "Barber", Start: now.Add(time.Hour), End: now.Add(2 * time.Hour)}, Label: "Alex"}}
-	rows := buildEventRows(ev, now, 5, "D MMM", "HH:mm", "de")
+	rows := buildEventRows(ev, now, "D MMM", "HH:mm", "de")
 	if len(rows) != 1 || rows[0].Label != "Alex" || rows[0].Title != "Barber" {
 		t.Fatalf("rows: %+v", rows)
 	}
 }
 
 func TestBuildEventRowsGermanDayCountAndWeekdayPrefix(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 8, 0, 0, 0, loc)
 	ev := []labeledEvent{{Event: ical.Event{Title: "Urlaub", Start: time.Date(2026, 10, 24, 0, 0, 0, 0, loc), End: time.Date(2026, 10, 27, 0, 0, 0, 0, loc), AllDay: true}}}
-	rows := buildEventRows(ev, now, 5, dateFormat("DD. MMM", true), "HH:mm", "de")
+	rows := buildEventRows(ev, now, dateFormat("DD. MMM", true), "HH:mm", "de")
 	if rows[0].Title != "Urlaub (3 Tage)" || rows[0].Date != "Sa, 24. Okt" {
 		t.Fatalf("row: %+v", rows[0])
 	}
@@ -138,7 +147,7 @@ func TestBuildEventRowsGermanDayCountAndWeekdayPrefix(t *testing.T) {
 }
 
 func TestReviewFixes(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 0, 0, 0, loc)
 	at := func(day, hour int) time.Time { return time.Date(2026, 10, day, hour, 0, 0, 0, loc) }
 	evs := []labeledEvent{
@@ -146,7 +155,7 @@ func TestReviewFixes(t *testing.T) {
 		{Event: ical.Event{Title: "Messe", Start: at(11, 9), End: at(15, 18)}},     // started before today
 		{Event: ical.Event{Title: "Erinnerung", Start: at(13, 9), End: at(13, 9)}}, // no DTEND
 	}
-	rows := buildEventRows(evs, now, 10, "D MMM", "HH:mm", "de")
+	rows := buildEventRows(evs, now, "D MMM", "HH:mm", "de")
 	byTitle := map[string]eventRow{}
 	for _, r := range rows {
 		byTitle[strings.Fields(r.Title)[0]] = r
@@ -154,7 +163,7 @@ func TestReviewFixes(t *testing.T) {
 	if r := byTitle["Party"]; r.Title != "Party" {
 		t.Errorf("event ending at midnight: %q, want no day count", r.Title)
 	}
-	if r := byTitle["Messe"]; !r.Day.Equal(dateOnly(now)) || !r.Today {
+	if r := byTitle["Messe"]; !r.Day.Equal(timefmt.Day(now, 0)) || !r.Today {
 		t.Errorf("running event grouped under %v (today=%v), want today", r.Day, r.Today)
 	}
 	if r := byTitle["Erinnerung"]; r.Time != "09:00" {
@@ -183,5 +192,33 @@ func TestMergeSourcesThreeCalendars(t *testing.T) {
 		if want[e.Title] != e.Label {
 			t.Errorf("%s: label %q, want %q", e.Title, e.Label, want[e.Title])
 		}
+	}
+}
+
+// "both" means the two calendars that have a name, not one of them and a nameless third.
+func TestBothIsForTheTwoNamedCalendars(t *testing.T) {
+	at := time.Date(2026, 10, 13, 11, 0, 0, 0, time.UTC)
+	events := []ical.Event{{Title: "A", Start: at, End: at, Source: 0}, {Title: "A", Start: at, End: at, Source: 2}}
+	if got := mergeSources(events, []string{"Alex", "Sam"}, true, "en"); len(got) != 1 || got[0].Label != "Alex" {
+		t.Errorf("in Alex's and a nameless calendar: %+v, want the label Alex", got)
+	}
+}
+
+// In Chile the clocks skip midnight on Sunday, 6 September 2026.
+func TestDaysAcrossADayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(day, hour int) time.Time { return time.Date(2026, 9, day, hour, 0, 0, 0, loc) }
+	days := eventDays([]ical.Event{{Start: at(4, 10), End: at(8, 12)}}, 2026, time.September, loc)
+	if got := slices.Sorted(maps.Keys(days)); !slices.Equal(got, []int{4, 5, 6, 7, 8}) {
+		t.Errorf("an event from the 4th to the 8th marks %v", got)
+	}
+	if got := weekStartDate(at(9, 9), time.Sunday); got.Day() != 6 {
+		t.Errorf("the week begins on %v, want the 6th", got)
+	}
+	if got := dayName(at(6, 9), at(5, 9), "", "en"); got != "Tomorrow" {
+		t.Errorf("the 6th is %q on the 5th", got)
 	}
 }

@@ -3,16 +3,18 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"inkycal/internal/config"
+	"inkycal/internal/testkit"
 )
 
 // Without flags the builder edits the panel's settings.json when there is one, else
@@ -35,9 +37,7 @@ func TestBuilderPaths(t *testing.T) {
 	}
 
 	panel := filepath.Join(dir, "panel.json")
-	if err := os.WriteFile(panel, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, panel, "{}")
 	t.Setenv("INKYCAL_SETTINGS_PATH", panel)
 	if sp, _ := builderPaths("", ""); sp != panel {
 		t.Errorf("panel settings: %s, want %s", sp, panel)
@@ -53,13 +53,13 @@ func TestBuilderPaths(t *testing.T) {
 // token and stops cleanly when the context ends.
 func TestServeBuilder(t *testing.T) {
 	dir := t.TempDir()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		done <- serveBuilder(ctx, filepath.Join(dir, "settings.json"), filepath.Join(dir, "state"), "127.0.0.1:0", pw)
-		pw.Close()
+		err := serveBuilder(ctx, filepath.Join(dir, "settings.json"), filepath.Join(dir, "state"), "127.0.0.1:0", pw)
+		done <- errors.Join(err, pw.Close())
 	}()
 
 	var addr, token string
@@ -74,7 +74,6 @@ func TestServeBuilder(t *testing.T) {
 			break
 		}
 	}
-	go io.Copy(io.Discard, pr)
 	if addr == "" || token == "" {
 		t.Fatalf("no address with token printed (addr %q)", addr)
 	}
@@ -83,7 +82,10 @@ func TestServeBuilder(t *testing.T) {
 	}
 
 	get := func(tok string) int {
-		req, _ := http.NewRequest("GET", "http://"+addr+"/api/catalog", nil)
+		req, err := http.NewRequestWithContext(t.Context(), "GET", "http://"+addr+"/api/catalog", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if tok != "" {
 			req.Header.Set("X-Inkycal-Token", tok)
 		}
@@ -91,7 +93,9 @@ func TestServeBuilder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res.Body.Close()
+		if err := res.Body.Close(); err != nil {
+			t.Error(err)
+		}
 		return res.StatusCode
 	}
 	if code := get(token); code != http.StatusOK {
@@ -121,32 +125,58 @@ func TestHosts(t *testing.T) {
 	}
 }
 
-// Ctrl+C during a save must let the save finish: serve returns only after Shutdown.
-func TestServeWaitsForRunningRequests(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+// interruptedServe runs serve with h and ends it while h answers a request. It returns
+// when serve does; what the client got follows in the channel.
+func interruptedServe(t *testing.T, h http.HandlerFunc) (client <-chan error, err error) {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	started, finished := make(chan struct{}), make(chan struct{})
+	req, err := http.NewRequestWithContext(t.Context(), "GET", "http://"+ln.Addr().String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	hs := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
-		time.Sleep(300 * time.Millisecond)
-		close(finished)
+		cancel()
+		h(w, r)
 	})}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, hs, ln) }()
-	go http.Get("http://" + ln.Addr().String())
-	<-started
-	cancel()
-	err = <-done
+	served, answered := make(chan error, 1), make(chan error, 1)
+	go func() { served <- serve(ctx, hs, ln) }()
+	go func() {
+		res, err := http.DefaultClient.Do(req)
+		if err == nil {
+			err = res.Body.Close()
+		}
+		answered <- err
+	}()
 	select {
-	case <-finished:
-	default:
+	case err := <-served:
+		return answered, err
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not return")
+		return nil, nil
+	}
+}
+
+// Ctrl+C during a save must let the save finish: serve returns only after Shutdown.
+func TestServeWaitsForRunningRequests(t *testing.T) {
+	var finished atomic.Bool
+	answered, err := interruptedServe(t, func(http.ResponseWriter, *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		finished.Store(true)
+	})
+	if !finished.Load() {
 		t.Error("serve returned while a request was still running")
 	}
 	if err != nil {
 		t.Errorf("serve: %v", err)
+	}
+	if err := <-answered; err != nil {
+		t.Errorf("client: %v", err)
 	}
 }
 
@@ -155,27 +185,11 @@ func TestServeStopsCleanlyAfterGracePeriod(t *testing.T) {
 	saved := shutdownGrace
 	shutdownGrace = 50 * time.Millisecond
 	t.Cleanup(func() { shutdownGrace = saved })
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	answered, err := interruptedServe(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	if err != nil {
-		t.Fatal(err)
+		t.Errorf("serve: %v, want a clean stop", err)
 	}
-	started := make(chan struct{})
-	hs := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
-		<-r.Context().Done()
-	})}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, hs, ln) }()
-	go http.Get("http://" + ln.Addr().String())
-	<-started
-	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("serve: %v, want a clean stop", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve did not return")
+	if <-answered == nil {
+		t.Error("the endless request got an answer")
 	}
 }

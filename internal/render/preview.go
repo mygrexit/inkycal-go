@@ -23,8 +23,8 @@ func (c *Canvas) PreviewInks(inks string, colour color.RGBA) *image.RGBA {
 		paper, colour = color.RGBA{240, 240, 240, 255}, color.RGBA{64, 64, 64, 255}
 	}
 	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			col := paper
 			switch black, col2 := c.InkAt(x, y); {
 			case col2:

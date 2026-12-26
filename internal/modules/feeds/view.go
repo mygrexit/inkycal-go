@@ -1,6 +1,8 @@
 package feeds
 
 import (
+	"slices"
+
 	"inkycal/internal/i18n"
 	"inkycal/internal/render"
 )
@@ -37,12 +39,7 @@ func newMetrics(c *render.Canvas, body int) metrics {
 
 // multiSource reports whether the entries come from more than one feed.
 func multiSource(items []item) bool {
-	for _, it := range items[min(1, len(items)):] {
-		if it.Source != items[0].Source {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(items, func(it item) bool { return it.Source != items[0].Source })
 }
 
 // layout stacks items from the top until the next would not fit above limit.
@@ -76,8 +73,7 @@ func layout(c *render.Canvas, items []item, m metrics, limit int) (out []block, 
 			if fit < max(1, len(b.Head)) {
 				break
 			}
-			sumLines := fit - len(b.Head)
-			b.Summary = c.Clip(c.WrapStyle(it.Summary, m.sum, c.W, c.W), sumLines, m.sum, c.W)
+			b.Summary = c.Clip(b.Summary, fit-len(b.Head), m.sum, c.W)
 			return append(out, b), i + 1
 		}
 		out = append(out, b)
@@ -97,8 +93,12 @@ func draw(c *render.Canvas, items []item, body int, lang string) {
 		return
 	}
 	blocks, used := layout(c, items, m, c.H)
+	rest := 0
 	if used < len(items) {
-		blocks, used = layout(c, items, m, c.H-m.step)
+		// Keep a line for "+ n more", unless that would leave no headline at all.
+		if fewer, n := layout(c, items, m, c.H-m.step); len(fewer) > 0 || len(blocks) == 0 {
+			blocks, rest = fewer, len(items)-n
+		}
 	}
 	for _, b := range blocks {
 		y := b.Y
@@ -114,8 +114,7 @@ func draw(c *render.Canvas, items []item, body int, lang string) {
 			y += m.step
 		}
 	}
-	rest := len(items) - used
-	if rest <= 0 {
+	if rest == 0 {
 		return
 	}
 	more := i18n.T(lang, "more", rest)

@@ -1,6 +1,7 @@
 // Package forecast reads the weather a view draws, current conditions and 3-hour
 // forecast slots, from OpenWeatherMap or Open-Meteo into one model: metric units and
-// OpenWeatherMap icon codes. The Weather and Fullweather modules share it.
+// OpenWeatherMap icon codes. It also has what the Weather and Fullweather modules draw and
+// write alike: glyphs, units, the date and the builder's fields for the service.
 package forecast
 
 import (
@@ -92,7 +93,7 @@ func (s Settings) Source(lang string, w Want) (Source, error) {
 		if key == "" {
 			return Source{}, modules.Missing("api_key")
 		}
-		o := owm{apiKey: s.APIKey, place: place, lang: lang, oneCall: w.OneCall}
+		o := owm{apiKey: key, place: place, lang: lang, oneCall: w.OneCall}
 		if place == "" {
 			var err error
 			if o.lat, o.lon, err = s.coords(w.ByCoords); err != nil {

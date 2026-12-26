@@ -1,15 +1,10 @@
 package textfile
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,38 +14,8 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
-
-// savePreview writes c as PNG (black, red, white) into $INKYCAL_PREVIEW_DIR.
-func savePreview(t *testing.T, name string, c *render.Canvas) {
-	t.Helper()
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		return
-	}
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			b, col := c.InkAt(x, y)
-			switch {
-			case b:
-				img.Set(x, y, color.Black)
-			case col:
-				img.Set(x, y, color.RGBA{R: 230, A: 255})
-			default:
-				img.Set(x, y, color.White)
-			}
-		}
-	}
-	f, err := os.Create(filepath.Join(dir, name+".png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-}
 
 const sample = "# Wochenplan\n" +
 	"Diese Woche ist Laternenbasteln in der Kita, bitte eine leere Konservendose und Transparentpapier mitgeben.\n" +
@@ -116,9 +81,9 @@ func TestLayoutHangingIndent(t *testing.T) {
 	c := render.NewCanvas(300, 600, render.FontRegular, 20)
 	m := newMetrics(c, 20)
 	ps := parse("- ein ziemlich langer Listenpunkt, der sicher umbricht und weitergeht")
-	lines, next, cut := layout(c, ps, m, c.H)
-	if next != 1 || cut || len(lines) < 2 {
-		t.Fatalf("lines %+v next %d cut %v", lines, next, cut)
+	lines, next := layout(c, ps, m, c.H)
+	if next != 1 || len(lines) < 2 || strings.HasSuffix(lines[len(lines)-1].Text, "…") {
+		t.Fatalf("lines %+v next %d", lines, next)
 	}
 	if lines[0].Marker != "•" || lines[1].Marker != "" || lines[0].X != lines[1].X || lines[0].MarkerX >= lines[0].X {
 		t.Errorf("no hanging indent: %+v", lines)
@@ -134,7 +99,7 @@ func TestDrawCountsRest(t *testing.T) {
 	c := render.NewCanvas(904, 140, render.FontRegular, 20)
 	m := newMetrics(c, 20)
 	ps := parse(sample)
-	lines, next, _ := layout(c, ps, m, c.H-m.step)
+	lines, next := layout(c, ps, m, c.H-m.step)
 	if next >= len(ps) {
 		t.Fatal("sample fits a 140 px band; test needs overflow")
 	}
@@ -149,18 +114,39 @@ func TestDrawCountsRest(t *testing.T) {
 	}
 }
 
+// Centred or tabbed text can start with any number of spaces; it must stay on the tile.
+func TestDeepIndentStaysOnTheTile(t *testing.T) {
+	c := render.NewCanvas(200, 100, render.FontRegular, 14)
+	for _, text := range []string{strings.Repeat(" ", 40) + "Restmüll", strings.Repeat("\t", 9) + "- Restmüll"} {
+		lines, _ := layout(c, parse(text), newMetrics(c, 14), c.H)
+		if len(lines) != 1 || lines[0].Text != "Restmüll" || lines[0].X+c.Advance("Restmüll", lines[0].Style) > c.W {
+			t.Errorf("%q is set as %+v", text, lines)
+		}
+	}
+}
+
+// On a tile with room for one line, the line says more than "+ 3 more lines".
+func TestSmallTileShowsALine(t *testing.T) {
+	picture := func(text string) string {
+		c := render.NewCanvas(300, 40, render.FontRegular, 20)
+		draw(c, parse(text+"\nzwei\ndrei"), 20, "en")
+		return string(c.Black.Pix)
+	}
+	if picture("Milch") == picture("Brot") {
+		t.Error("the first line is not shown")
+	}
+}
+
 func TestGenerateLocalAndRemote(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "notes.txt")
-	if err := os.WriteFile(path, []byte(sample), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, path, sample)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/notes.txt" {
 			http.NotFound(w, r)
 			return
 		}
-		fmt.Fprint(w, sample)
+		testkit.Reply(w, sample)
 	}))
 	defer srv.Close()
 	common := modulestest.Common(t, `{"size":[924,640],"padding_x":10,"padding_y":20,"fontsize":20,"language":"de"}`)
@@ -170,7 +156,7 @@ func TestGenerateLocalAndRemote(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")}
-		c, err := m.Generate(context.Background(), env)
+		c, err := m.Generate(t.Context(), env)
 		if err != nil {
 			t.Fatalf("%s: %v", src, err)
 		}
@@ -183,20 +169,18 @@ func TestGenerateLocalAndRemote(t *testing.T) {
 	}
 	for _, src := range []string{filepath.Join(dir, "missing.txt"), srv.URL + "/missing.txt"} {
 		m, _ := Def.New(common, json.RawMessage(fmt.Sprintf(`{"filepath":%q}`, src)))
-		if _, err := m.Generate(context.Background(), &modules.Env{Fetch: fetch.New("")}); err == nil {
+		if _, err := m.Generate(t.Context(), &modules.Env{Fetch: fetch.New("")}); err == nil {
 			t.Errorf("%s: missing file not reported", src)
 		}
 	}
 }
 
-func TestPreview(t *testing.T) {
-	if os.Getenv("INKYCAL_PREVIEW_DIR") == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
 	long := sample + strings.Repeat("Noch eine Zeile mit etwas Text.\n", 20)
 	for _, size := range [][2]int{{904, 140}, {904, 600}} {
 		c := render.NewCanvas(size[0], size[1], render.FontRegular, 22)
 		draw(c, parse(long), 22, "de")
-		savePreview(t, fmt.Sprintf("textfile-%dx%d", size[0], size[1]), c)
+		picture(fmt.Sprintf("%dx%d", size[0], size[1]), c)
 	}
 }

@@ -9,8 +9,7 @@ import (
 	"inkycal/internal/fetch"
 )
 
-// todoistBaseURL is a variable so tests can point it at an httptest server.
-var todoistBaseURL = "https://api.todoist.com/api/v1"
+const baseURL = "https://api.todoist.com/api/v1"
 
 // maxPages guards against a server that never stops returning cursors.
 const maxPages = 50
@@ -50,7 +49,7 @@ func fetchAll[T any](ctx context.Context, fc *fetch.Client, path, token string) 
 			q.Set("cursor", cursor)
 		}
 		var p page[T]
-		s, err := fc.GetJSON(ctx, todoistBaseURL+"/"+path+"?"+q.Encode(), header, &p)
+		s, err := fc.GetJSON(ctx, baseURL+"/"+path+"?"+q.Encode(), header, &p)
 		if err != nil {
 			return nil, false, fmt.Errorf("%s: %w", path, err)
 		}

@@ -1,0 +1,16 @@
+# The linters on top of go vet and staticcheck's own run; `make lint` runs them all.
+version: "2"
+linters:
+  # default: errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - errorlint
+    - intrange
+    - modernize
+    - noctx
+    - nolintlint
+    - unconvert
+    - unparam
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

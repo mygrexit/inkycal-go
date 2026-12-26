@@ -1,7 +1,6 @@
 package textfile
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -13,21 +12,20 @@ import (
 
 // BenchmarkLineOfDayTall sets a quote of the day on a tall tile, where the size search runs longest.
 func BenchmarkLineOfDayTall(b *testing.B) {
-	common := modulestest.Common(&testing.T{}, `{"size":[480,600],"padding_x":10,"padding_y":10,"fontsize":24,"language":"de"}`)
+	common := modulestest.Common(b, `{"size":[480,600],"padding_x":10,"padding_y":10,"fontsize":24,"language":"de"}`)
 	m, err := Def.New(common, json.RawMessage(`{"text":"Was du heute kannst besorgen, das verschiebe nicht auf morgen, sagt man, und doch liegt so vieles noch herum.","one_per_day":true}`))
 	if err != nil {
 		b.Fatal(err)
 	}
 	env := &modules.Env{Now: time.Date(2026, 10, 30, 7, 0, 0, 0, time.UTC), Loc: time.UTC}
 	for b.Loop() {
-		if _, err := m.Generate(context.Background(), env); err != nil {
+		if _, err := m.Generate(b.Context(), env); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
 
-// lineSize must pick what the former scan from the largest size down picked, so the
-// panel looks exactly as before.
+// The binary search must pick what trying every size from the largest down picks.
 func TestLineSizeMatchesScan(t *testing.T) {
 	texts := []string{
 		"Carpe diem.",

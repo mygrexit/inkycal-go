@@ -28,26 +28,31 @@ func Pack(c *Canvas, panelW, panelH, orientation int) (Frame, error) {
 	}
 	stride := (panelW + 7) / 8
 	f := Frame{W: panelW, H: panelH, Black: make([]byte, stride*panelH), Red: make([]byte, stride*panelH)}
-	for i := range f.Black {
-		f.Black[i] = 0xFF
+	fill(f.Black, 0xFF)
+	// source is where in the canvas layers the panel's pixel (dx, dy) comes from.
+	source := func(dx, dy int) int {
+		x, y := dx, dy
+		if rotate {
+			x, y = c.W-1-dy, dx
+		}
+		if orientation == 180 {
+			x, y = c.W-1-x, c.H-1-y
+		}
+		return y*c.W + x
 	}
 	for dy := range panelH {
+		black, red := f.Black[dy*stride:], f.Red[dy*stride:]
+		i := source(0, dy)
+		step := source(1, dy) - i // the same along the whole line
 		for dx := range panelW {
-			sx, sy := dx, dy
-			if rotate {
-				sx, sy = c.W-1-dy, dx
+			bit := byte(0x80 >> (dx % 8))
+			if c.Black.Pix[i] <= InkThreshold {
+				black[dx/8] &^= bit
 			}
-			if orientation == 180 {
-				sx, sy = c.W-1-sx, c.H-1-sy
+			if c.Colour.Pix[i] <= InkThreshold {
+				red[dx/8] |= bit
 			}
-			black, colour := c.InkAt(sx, sy)
-			idx, bit := dy*stride+dx/8, byte(0x80>>(dx%8))
-			if black {
-				f.Black[idx] &^= bit
-			}
-			if colour {
-				f.Red[idx] |= bit
-			}
+			i += step
 		}
 	}
 	return f, nil
@@ -65,8 +70,8 @@ func (f Frame) Hash() string {
 func (f Frame) Preview() *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, f.W, f.H))
 	stride := (f.W + 7) / 8
-	for y := 0; y < f.H; y++ {
-		for x := 0; x < f.W; x++ {
+	for y := range f.H {
+		for x := range f.W {
 			idx, bit := y*stride+x/8, byte(0x80>>(x%8))
 			col := color.RGBA{255, 255, 255, 255}
 			if f.Black[idx]&bit == 0 {

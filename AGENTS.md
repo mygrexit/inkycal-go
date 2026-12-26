@@ -5,10 +5,16 @@ Go rewrite of Inkycal for Raspberry Pi e-paper dashboards: one static binary. Th
 ## Commands
 
 - Locally: `go vet ./...` and the tests of the packages you touched. CI runs the full suite: `make check` plus `go test -race ./...` (the race run matters for builder, fetch and render caches).
-- Also `make setup`, `make lint`, `make format`, and `make dev`: the builder on a copy of `tools/wakebench/settings.json` in `tmp/dev/` (`LISTEN=` sets `--listen`).
+- `make lint` is gofmt, `go vet`, staticcheck and golangci-lint (`.golangci.yml`). Fix a finding; do not switch the check off (no `//nolint`, no exclusions).
+- `make uitest` uses the builder in a real browser (Playwright, `tools/uitest/`): run it after a change to its page. `make pictures` takes the pictures of the docs again (`tools/pictures/`).
+- Also `make setup`, `make format`, and `make dev`: the builder on a copy of `tools/wakebench/settings.json` in `tmp/dev/` (`LISTEN=` sets `--listen`).
 - `go run ./cmd/inkycal --mode dry-run --settings tools/wakebench/settings.json` renders `preview.png` without a panel; these settings are offline (local calendar and text, no keys), so every module draws. `--mode builder` serves the web builder (token in `<state-dir>/builder-token`); for the preview use `--listen 0.0.0.0:3000` (default `127.0.0.1:8080`).
 
-Each package's doc comment says what it holds. The builder UI (`internal/builder/ui/`) is plain ES modules; pure logic lives in `grid/form/paper/style/panels/palette/wizard/tile.js`, tested by `node --test` (part of `make check`).
+Recorded results: `internal/app/testdata/pages.txt` (whole pages), `internal/modules/*/testdata/pictures/` (every tile shape), `internal/builder/ui/tiles/` and `ui/templates/` (the builder's gallery, drawn from `gallery_data_test.go`) and `internal/epd/testdata/session/` (what a panel gets, with its pauses) fail when a picture or a session changes. `INKYCAL_UPDATE_GOLDEN=1 go test ./…` rewrites them, only for a change that is meant; say in the commit which ones changed and why. `testdata/trace/` is not one of them, see the rules.
+
+Docs: a fact stands in one file and the others link to it. `docs/modules.md` and the table in `docs/displays.md` are written from the code by the same switch; `docs_test.go` in `internal/app` also checks the keys and examples in `docs/settings.md` and every link.
+
+Each package's doc comment says what it holds. Test helpers: `internal/testkit` for all packages, `fetchtest` for a web server, `forecasttest` for weather answers, `modulestest` for modules. The builder UI (`internal/builder/ui/`) is plain ES modules; pure logic lives in `arrange/grid/form/paper/style/panels/palette/wizard/tile.js`, tested by `node --test` (part of `make check`).
 
 ## Rules
 

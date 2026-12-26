@@ -6,10 +6,8 @@
 package image
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	goimage "image"
 	"strconv"
 	"strings"
@@ -43,7 +41,7 @@ type rawLook struct {
 func (r rawLook) parse(ditherDefault bool) (look, error) {
 	l := look{autoflip: bool(r.Autoflip)}
 	var err error
-	if l.palette, err = picture.ParsePalette(strings.ToLower(strings.TrimSpace(r.Palette))); err != nil {
+	if l.palette, err = picture.ParsePalette(r.Palette); err != nil {
 		return l, modules.Bad("%w", err)
 	}
 	if r.Orientation != nil {
@@ -55,40 +53,40 @@ func (r rawLook) parse(ditherDefault bool) (look, error) {
 		}
 	}
 	if l.maxW, err = parsePercent(r.MaxW, "max_width_percent"); err != nil {
-		return l, modules.Bad("%w", err)
+		return l, err
 	}
 	if l.maxH, err = parsePercent(r.MaxH, "max_height_percent"); err != nil {
-		return l, modules.Bad("%w", err)
+		return l, err
 	}
 	l.dither = ditherDefault
-	if len(bytes.TrimSpace(r.Dither)) > 0 {
+	// null and "" keep the default, like Python's `"dither" in config and config["dither"] == False`.
+	if s := unquote(r.Dither); s != "" && s != "null" {
 		var d config.FlexBool
 		if err := json.Unmarshal(r.Dither, &d); err != nil {
 			return l, modules.Bad("dither: %w", err)
 		}
-		// null and "" keep the default, like Python's `"dither" in config and config["dither"] == False`.
-		if s := strings.Trim(string(bytes.TrimSpace(r.Dither)), `"`); s != "null" && s != "" {
-			l.dither = bool(d)
-		}
+		l.dither = bool(d)
 	}
 	return l, nil
 }
 
+// unquote is a JSON scalar as text, "" when the key is not set.
+func unquote(raw json.RawMessage) string { return strings.Trim(string(raw), `"`) }
+
 // parsePercent mirrors Python's int(float(value)) with a 1–100 range; missing means 100.
 func parsePercent(raw json.RawMessage, field string) (int, error) {
-	s := strings.Trim(string(bytes.TrimSpace(raw)), `"`)
-	s = strings.TrimSpace(s)
+	s := strings.TrimSpace(unquote(raw))
 	if s == "" || s == "null" {
 		return 100, nil
 	}
 	f, err := strconv.ParseFloat(s, 64)
 	if err != nil {
-		return 0, fmt.Errorf("%s must be a number between 1 and 100", field)
+		return 0, modules.Bad("%s must be a number between 1 and 100", field)
 	}
 	if n := int(f); n >= 1 && n <= 100 {
 		return n, nil
 	}
-	return 0, fmt.Errorf("%s must be between 1 and 100", field)
+	return 0, modules.Bad("%s must be between 1 and 100", field)
 }
 
 // place maps img onto a w×h canvas: flatten, optionally turn, fit inside the
@@ -110,7 +108,7 @@ func (l look) place(img goimage.Image, w, h int, fontSize int) *render.Canvas {
 	// Scale first: rotating and flattening a camera-sized photo would cost
 	// seconds and ~100 MB on a Pi Zero; at module size it is nothing.
 	bw, bh := box(w, h, l.maxW, l.maxH)
-	var fit goimage.Image
+	var fit *goimage.RGBA
 	if flip {
 		fit = picture.Rotate90(picture.Fit(img, bh, bw))
 	} else {
@@ -144,7 +142,7 @@ var ImageDef = modules.Define(ImageMeta, func(c config.Common, cfg imageConfig) 
 	if cfg.Path = strings.TrimSpace(cfg.Path); cfg.Path == "" {
 		return nil, modules.Missing("path")
 	}
-	l, err := cfg.rawLook.parse(true)
+	l, err := cfg.parse(true)
 	if err != nil {
 		return nil, err
 	}

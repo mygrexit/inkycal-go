@@ -86,6 +86,20 @@ func (f *FlexString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// AnyText takes any JSON value: a string as it is, null as "", anything else as its JSON
+// text. It is for keys that only their user can judge, so a slip there does not stop the
+// page from loading.
+type AnyText string
+
+func (a *AnyText) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		s = string(bytes.TrimSpace(b))
+	}
+	*a = AnyText(s)
+	return nil
+}
+
 // FlexBool accepts true/false, "true"/"True"/"false"/"False" and null (→ false).
 type FlexBool bool
 
@@ -100,6 +114,15 @@ func (f *FlexBool) UnmarshalJSON(b []byte) error {
 		return problem.Mark(problem.BadSetting, fmt.Errorf("not a boolean: %s", b))
 	}
 	return nil
+}
+
+// Or is the switch's value, or def when the key is not set: for a *FlexBool in a module's
+// config whose default is on.
+func (f *FlexBool) Or(def bool) bool {
+	if f == nil {
+		return def
+	}
+	return bool(*f)
 }
 
 // StringList accepts "a, b" (comma separated), ["a","b"] and null.

@@ -1,9 +1,11 @@
 package config
 
 import (
-	"os"
+	"encoding/json"
 	"path/filepath"
 	"testing"
+
+	"inkycal/internal/testkit"
 )
 
 const pythonSettings = `{
@@ -22,9 +24,7 @@ const pythonSettings = `{
 func writeTemp(t *testing.T, content string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, p, content)
 	return p
 }
 
@@ -48,6 +48,13 @@ func TestLoadPythonSettings(t *testing.T) {
 	}
 	if c.Language != "de" || c.FontSize != 14 {
 		t.Errorf("common: %+v", c)
+	}
+}
+
+// Windows' Notepad puts a byte order mark in front of the file.
+func TestLoadWithByteOrderMark(t *testing.T) {
+	if _, err := Load(writeTemp(t, "\ufeff"+pythonSettings)); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -76,6 +83,24 @@ func TestParseCommonDefaultsAndTooSmall(t *testing.T) {
 	}
 }
 
+// A typo in a number must not cost the panel its memory or the page: what no panel needs
+// is cut, also when another key of the tile does not decode.
+func TestParseCommonAbsurdNumbers(t *testing.T) {
+	for raw, want := range map[string]Common{
+		`{"size":[480,200],"fontsize":-1}`:                                          {Size: [2]int{480, 200}, FontSize: 14},
+		`{"size":[480,200],"fontsize":100000}`:                                      {Size: [2]int{480, 200}, FontSize: 500},
+		`{"size":[100000000,200]}`:                                                  {Size: [2]int{2000, 200}, FontSize: 14},
+		`{"size":[480,200],"padding_x":-100000000,"padding_y":-10}`:                 {Size: [2]int{480, 200}, PaddingX: -2000, PaddingY: -10, FontSize: 14},
+		`{"size":[100000000,100000000],"padding_x":"-100000000","language":["de"]}`: {Size: [2]int{2000, 2000}, PaddingX: -2000},
+	} {
+		c, _ := ParseCommon(json.RawMessage(raw))
+		c.Language = ""
+		if c != want {
+			t.Errorf("%s: got %+v, want %+v", raw, c, want)
+		}
+	}
+}
+
 func TestFindSettings(t *testing.T) {
 	p := writeTemp(t, `{}`)
 	got, err := FindSettings(p)
@@ -97,9 +122,7 @@ func TestFindSettings(t *testing.T) {
 }
 
 func TestLoadRejectsBadUpdateTimes(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "settings.json")
-	os.WriteFile(p, []byte(`{"model":"epd_7_in_5_v2_colour","update_times":["6 Uhr"],"modules":[]}`), 0o600)
-	if _, err := Load(p); err == nil {
+	if _, err := Load(writeTemp(t, `{"model":"epd_7_in_5_v2_colour","update_times":["6 Uhr"],"modules":[]}`)); err == nil {
 		t.Error("invalid update_times accepted")
 	}
 }

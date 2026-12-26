@@ -1,12 +1,15 @@
 package fetch
 
 import (
-	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 // A POST goes the same way as a GET: retried on 5xx, and when the server stays down
@@ -14,7 +17,10 @@ import (
 func TestPostRetriesAndFallsBackToCache(t *testing.T) {
 	var down bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("%s %q", r.Method, r.Header.Get("Content-Type"))
 		}
@@ -22,24 +28,30 @@ func TestPostRetriesAndFallsBackToCache(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		w.Write(append([]byte("echo "), body...))
+		testkit.Reply(w, "echo "+string(body))
 	}))
 	defer srv.Close()
 	c := New(t.TempDir())
 	c.Backoff = time.Millisecond
 	h := http.Header{"Content-Type": {"application/json"}}
-	if res, err := c.Post(context.Background(), srv.URL, h, []byte(`["a"]`)); err != nil || string(res.Body) != `echo ["a"]` {
-		t.Fatalf("%q %v", res.Body, err)
+	post := func(body string) (answer string, stale bool, err error) {
+		stale, err = c.Post(t.Context(), srv.URL, h, []byte(body), func(b []byte) error {
+			answer = string(b)
+			return nil
+		})
+		return answer, stale, err
+	}
+	if answer, _, err := post(`["a"]`); err != nil || answer != `echo ["a"]` {
+		t.Fatalf("%q %v", answer, err)
 	}
 	down = true
-	res, err := c.Post(context.Background(), srv.URL, h, []byte(`["a"]`))
-	if err != nil || !res.Stale || string(res.Body) != `echo ["a"]` {
-		t.Errorf("down: %q stale=%v %v, want the cached answer", res.Body, res.Stale, err)
+	if answer, stale, err := post(`["a"]`); err != nil || !stale || answer != `echo ["a"]` {
+		t.Errorf("down: %q stale=%v %v, want the cached answer", answer, stale, err)
 	}
 	// another body is another request: nothing cached for it
-	if _, err := c.Post(context.Background(), srv.URL, h, []byte(`["b"]`)); err == nil {
+	if _, _, err := post(`["b"]`); err == nil {
 		t.Error("a different body was served from the cache")
-	} else if se, ok := err.(*StatusError); !ok || se.Error()[:5] != "POST " {
+	} else if se, ok := errors.AsType[*StatusError](err); !ok || !strings.HasPrefix(se.Error(), "POST ") {
 		t.Errorf("err %v, want a POST status error", err)
 	}
 }

@@ -1,7 +1,6 @@
 package greek
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -17,6 +16,6 @@ func TestShapes(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)})
+		return m.Generate(t.Context(), &modules.Env{Now: time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)})
 	})
 }

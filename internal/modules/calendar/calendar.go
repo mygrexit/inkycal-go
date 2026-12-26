@@ -2,6 +2,7 @@
 package calendar
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -44,26 +45,17 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	m := &Module{
 		common:        c,
 		weekStart:     time.Monday,
-		showEvents:    true,
-		urls:          []string(rc.ICalURLs),
-		files:         []string(rc.ICalFiles),
-		dateFormat:    "D MMM",
-		timeFormat:    "HH:mm",
+		showEvents:    rc.ShowEvents.Or(true),
+		urls:          rc.ICalURLs,
+		files:         rc.ICalFiles,
+		dateFormat:    cmp.Or(rc.DateFormat, "D MMM"),
+		timeFormat:    cmp.Or(rc.TimeFormat, "HH:mm"),
 		dedupe:        bool(rc.Dedupe),
-		labels:        []string(rc.Labels),
+		labels:        rc.Labels,
 		weekdayPrefix: bool(rc.WeekdayPrefix),
 	}
 	if strings.EqualFold(rc.WeekStartsOn, "Sunday") {
 		m.weekStart = time.Sunday
-	}
-	if rc.ShowEvents != nil {
-		m.showEvents = bool(*rc.ShowEvents)
-	}
-	if rc.DateFormat != "" {
-		m.dateFormat = rc.DateFormat
-	}
-	if rc.TimeFormat != "" {
-		m.timeFormat = rc.TimeFormat
 	}
 	return m, nil
 })
@@ -76,7 +68,7 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 	l := computeLayout(w, h, int(m.common.FontSize), m.showEvents, len(weeks))
 
 	var events []ical.Event
-	if m.showEvents && (len(m.urls) > 0 || len(m.files) > 0) {
+	if m.showEvents {
 		// One load covers both the month (event borders) and the next four weeks (list).
 		from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, env.Loc)
 		to := from.AddDate(0, 1, 0)
@@ -107,15 +99,12 @@ func (m *Module) drawGrid(c *render.Canvas, l layout, weeks [][7]int, now time.T
 	head := render.Style{Font: render.FontRegular, Size: l.Body * 4 / 5}
 	first := weekStartDate(now, m.weekStart)
 	for i := range 7 {
-		name := timefmt.Format(first.AddDate(0, 0, i), "ddd", lang)
+		name := timefmt.Format(timefmt.Day(first, i), "ddd", lang)
 		c.TextCenter(l.GridX+l.CellW*i+l.CellW/2, l.HeaderH-l.Body/2, name, head, render.InkBlack)
 	}
 	c.HLine(0, c.W-1, l.HeaderH-1, render.InkBlack)
 
-	marked := map[int]bool{}
-	for _, d := range eventDays(events, now.Year(), now.Month(), now.Location()) {
-		marked[d] = true
-	}
+	marked := eventDays(events, now.Year(), now.Month(), now.Location())
 	future := render.Style{Font: render.FontDefault, Size: l.NumSize}
 	past := render.Style{Font: render.FontRegular, Size: l.NumSize}
 	bold := render.Style{Font: render.FontBold, Size: l.NumSize}
@@ -149,11 +138,10 @@ func (m *Module) drawGrid(c *render.Canvas, l layout, weeks [][7]int, now time.T
 
 // dayName is "Today", "Tomorrow" or the formatted date of an event group.
 func dayName(day, now time.Time, formatted, lang string) string {
-	today := dateOnly(now)
-	switch dateOnly(day) {
-	case today:
+	switch modules.DayNumber(day) - modules.DayNumber(now) {
+	case 0:
 		return i18n.T(lang, "today")
-	case today.AddDate(0, 0, 1):
+	case 1:
 		return i18n.T(lang, "tomorrow")
 	}
 	return formatted
@@ -175,14 +163,18 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 	capH := c.CapHeight(body)
 
 	merged := mergeSources(events, m.labels, m.dedupe, lang)
-	rows := buildEventRows(merged, now, 200, dateFormat(m.dateFormat, m.weekdayPrefix), m.timeFormat, lang)
+	rows := buildEventRows(merged, now, dateFormat(m.dateFormat, m.weekdayPrefix), m.timeFormat, lang)
 	if len(rows) == 0 {
-		msg := i18n.T(lang, "no_events")
-		c.Text(inset, l.EventsY+rowH-(rowH-capH)/2, msg, body, render.InkBlack)
+		width := c.W - inset
+		lines := c.WrapStyle(i18n.T(lang, "no_events"), body, width, width)
+		for i, line := range c.Clip(lines, max(1, l.EventsH/rowH), body, width) {
+			c.Text(inset, l.EventsY+rowH-(rowH-capH)/2+i*rowH, line, body, render.InkBlack)
+		}
 		return
 	}
 
-	// Place rows top to bottom until the area is full (keeping a line for the overflow count).
+	// Place rows top to bottom until the area is full, keeping a line for the overflow count
+	// unless that would leave no event at all.
 	type placed struct {
 		row      eventRow
 		y        int
@@ -192,7 +184,7 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 	y := l.EventsY + inset/2
 	bottom := l.EventsY + l.EventsH
 	for i, r := range rows {
-		newGroup := i == 0 || r.Date != rows[i-1].Date
+		newGroup := i == 0 || !r.Day.Equal(rows[i-1].Day)
 		if newGroup && i > 0 {
 			y += groupGap
 		}
@@ -200,7 +192,7 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 		if i < len(rows)-1 {
 			reserve = rowH
 		}
-		if y+rowH+reserve > bottom {
+		if i > 0 && y+rowH+reserve > bottom {
 			break
 		}
 		out = append(out, placed{r, y, newGroup})
@@ -215,8 +207,8 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 	gap := l.Body
 	xDay, xTime := inset, inset+dayW+gap
 	xTitle := xTime + timeW + gap
-	firstToday, lastToday := -1, -1
-	for i, p := range out {
+	today := 0 // today's rows come first
+	for _, p := range out {
 		baseline := p.y + (rowH+capH)/2
 		if p.newGroup {
 			ink := render.InkBlack
@@ -232,20 +224,17 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 		}
 		drawTitle(c, xt, baseline, c.W-inset-xt, p.row.Title, p.row.Label, title, small)
 		if p.row.Today {
-			if firstToday < 0 {
-				firstToday = i
-			}
-			lastToday = i
+			today++
 		}
 	}
-	if firstToday >= 0 {
-		top := out[firstToday].y - inset/2
-		h := out[lastToday].y + rowH + inset/2 - top
+	if today > 0 {
+		top := out[0].y - inset/2
+		h := out[today-1].y + rowH + inset/2 - top
 		for t := range 2 { // 2 px
 			c.RoundedRect(t, top+t, c.W-2*t, h-2*t, l.Body/2-t, render.InkColour)
 		}
 	}
-	if rest := len(rows) - len(out); rest > 0 {
+	if rest := len(rows) - len(out); rest > 0 && out[len(out)-1].y+2*rowH <= bottom {
 		more := i18n.T(lang, "more", rest)
 		c.Text(xTime, y+(rowH+capH)/2, more, small, render.InkBlack)
 	}

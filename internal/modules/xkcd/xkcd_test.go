@@ -1,25 +1,28 @@
 package xkcd
 
 import (
-	"bytes"
-	"context"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"net/http"
-	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/picture"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 const common480 = `{"size":[480,320],"padding_x":10,"padding_y":10,"fontsize":14,"language":"de"}`
@@ -228,7 +231,7 @@ func TestPlanTruncatesAltText(t *testing.T) {
 
 // lineArt draws a frame and a diagonal stroke with an anti-aliased grey rim, plus a
 // red square, so palettes and the darkening can be checked.
-func lineArt(w, h int) []byte {
+func lineArt(w, h int) string {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := range img.Pix {
 		img.Pix[i] = 255
@@ -243,14 +246,17 @@ func lineArt(w, h int) []byte {
 			img.Set(w/4+x, h/4+y, color.RGBA{255, 0, 0, 255})
 		}
 	}
-	var buf bytes.Buffer
-	png.Encode(&buf, img)
-	return buf.Bytes()
+	var buf strings.Builder
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err)
+	}
+	return buf.String()
 }
 
 type server struct {
-	mu   sync.Mutex
-	hits map[string]int
+	fetch *fetch.Client // sends every request to the server
+	mu    sync.Mutex
+	hits  map[string]int
 }
 
 func (s *server) count(p string) int {
@@ -259,89 +265,57 @@ func (s *server) count(p string) int {
 	return s.hits[p]
 }
 
-// serveXkcd starts a fake xkcd: latest is 300; 404 and 12 have no image; every
-// comic n > 0 links /comics/c<n>.png, only 300 has a _2x variant.
+// serveXkcd starts a fake xkcd: latest is 300, 12 has no image; every other comic n links
+// /comics/c<n>.png, only 300 has a _2x variant.
 func serveXkcd(t *testing.T, imgW, imgH int) *server {
 	t.Helper()
 	s := &server{hits: map[string]int{}}
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.fetch = fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.hits[r.URL.Path]++
 		s.mu.Unlock()
-		var n int
+		num, info := strings.CutSuffix(r.URL.Path, "/info.0.json")
 		switch {
-		case r.URL.Path == "/info.0.json":
-			n = 300
-		case strings.HasSuffix(r.URL.Path, "/info.0.json"):
-			fmt.Sscanf(r.URL.Path, "/%d/info.0.json", &n)
+		case info:
+			n, err := strconv.Atoi(cmp.Or(strings.TrimPrefix(num, "/"), "300"))
+			if err != nil || n < 1 || n > 300 {
+				http.NotFound(w, r)
+				return
+			}
+			img := fmt.Sprintf("https://imgs.xkcd.com/comics/c%d.png", n)
+			if n == 12 {
+				img = ""
+			}
+			testkit.Reply(w, fmt.Sprintf(`{"num":%d,"title":"Comic %d","safe_title":"Comic %d","alt":%q,"img":%q}`, n, n, n, longAlt, img))
 		case r.URL.Path == "/comics/c300_2x.png":
-			w.Write(lineArt(imgW*2, imgH*2))
-			return
+			testkit.Reply(w, lineArt(imgW*2, imgH*2))
 		case strings.HasSuffix(r.URL.Path, "_2x.png"):
 			http.NotFound(w, r)
-			return
-		case strings.HasPrefix(r.URL.Path, "/comics/"):
-			w.Write(lineArt(imgW, imgH))
-			return
+		default:
+			testkit.Reply(w, lineArt(imgW, imgH))
 		}
-		if n <= 0 || n > 300 || n == 404 {
-			http.NotFound(w, r)
-			return
-		}
-		img := fmt.Sprintf("%s/comics/c%d.png", srv.URL, n)
-		if n == 12 {
-			img = ""
-		}
-		json.NewEncoder(w).Encode(map[string]any{
-			"num": n, "title": fmt.Sprintf("Comic %d", n), "safe_title": fmt.Sprintf("Comic %d", n),
-			"alt": longAlt, "img": img,
-		})
 	}))
-	old := baseURL
-	baseURL = srv.URL
-	t.Cleanup(func() {
-		baseURL = old
-		srv.Close()
-	})
 	return s
 }
 
-func generate(t *testing.T, size, raw string, now time.Time) (*render.Canvas, *modules.Env) {
+func generate(t *testing.T, f *fetch.Client, size, raw string, now time.Time) (*render.Canvas, *modules.Env) {
 	t.Helper()
 	m, err := Def.New(modulestest.Common(t, size), json.RawMessage(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := fetch.New("")
-	f.Attempts = 1
 	env := &modules.Env{Now: now, Loc: now.Location(), Fetch: f}
-	c, err := m.Generate(context.Background(), env)
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c, env
 }
 
-func inks(c *render.Canvas) (black, colour int) {
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			b, col := c.InkAt(x, y)
-			if b {
-				black++
-			}
-			if col {
-				colour++
-			}
-		}
-	}
-	return
-}
-
 func TestGenerateLatest(t *testing.T) {
 	srv := serveXkcd(t, 200, 150)
 	now := time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)
-	c, env := generate(t, `{"size":[924,620],"padding_x":10,"padding_y":10,"fontsize":18}`, `{"mode":"latest","palette":"bw","alt":"yes"}`, now)
+	c, env := generate(t, srv.fetch, `{"size":[924,620],"padding_x":10,"padding_y":10,"fontsize":18}`, `{"mode":"latest","palette":"bw","alt":"yes"}`, now)
 	if c.W != 904 || c.H != 600 {
 		t.Fatalf("canvas %dx%d", c.W, c.H)
 	}
@@ -351,9 +325,8 @@ func TestGenerateLatest(t *testing.T) {
 	if srv.count("/comics/c300_2x.png") != 1 || srv.count("/comics/c300.png") != 0 {
 		t.Errorf("large module should load only the _2x image: %v", srv.hits)
 	}
-	black, colour := inks(c)
-	if black == 0 || colour == 0 {
-		t.Errorf("black=%d colour=%d: want comic and text black, number red", black, colour)
+	if black, colour := modulestest.InkIn(c, 0, 0, c.W, c.H); !black || !colour {
+		t.Errorf("black=%v colour=%v: want comic and text black, number red", black, colour)
 	}
 	// The faint grey stroke across the comic's middle must survive the mapping.
 	l := plan(render.NewCanvas(904, 600, render.FontDefault, 18), 18, sheet{W: 400, H: 300, Scale: 2, Title: "Comic 300", Number: "xkcd 300", Alt: longAlt})
@@ -372,14 +345,14 @@ func TestGenerateLatest(t *testing.T) {
 func TestGenerateBandUsesNormalImage(t *testing.T) {
 	srv := serveXkcd(t, 200, 150)
 	now := time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)
-	generate(t, `{"size":[904,140],"fontsize":16}`, `{"mode":"latest","palette":"bwr"}`, now)
+	generate(t, srv.fetch, `{"size":[904,140],"fontsize":16}`, `{"mode":"latest","palette":"bwr"}`, now)
 	if srv.count("/comics/c300_2x.png") != 0 || srv.count("/comics/c300.png") != 1 {
 		t.Errorf("small module should load only the 1x image: %v", srv.hits)
 	}
 }
 
 func TestGenerateRandomSkipsComicsWithoutImage(t *testing.T) {
-	serveXkcd(t, 200, 150)
+	srv := serveXkcd(t, 200, 150)
 	// Find a day whose first pick is comic 12 (no image) in the range 1..300.
 	day := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
 	for i := 0; i < 5000 && pick(day, 300, 0) != 12; i++ {
@@ -388,8 +361,8 @@ func TestGenerateRandomSkipsComicsWithoutImage(t *testing.T) {
 	if pick(day, 300, 0) != 12 {
 		t.Skip("no day picks comic 12")
 	}
-	c, _ := generate(t, common480, `{"mode":"random","alt":"no"}`, day)
-	if black, _ := inks(c); black == 0 {
+	c, _ := generate(t, srv.fetch, common480, `{"mode":"random","alt":"no"}`, day)
+	if black, _ := modulestest.InkIn(c, 0, 0, c.W, c.H); !black {
 		t.Error("nothing drawn")
 	}
 }
@@ -397,7 +370,7 @@ func TestGenerateRandomSkipsComicsWithoutImage(t *testing.T) {
 func TestGenerateRandomFilter(t *testing.T) {
 	srv := serveXkcd(t, 2000, 2000) // every comic far too big for 460x300
 	now := time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)
-	generate(t, common480, `{"mode":"random","filter":"yes"}`, now)
+	generate(t, srv.fetch, common480, `{"mode":"random","filter":"yes"}`, now)
 	tried := 0
 	for p, n := range srv.hits {
 		if strings.HasPrefix(p, "/comics/") && !strings.HasSuffix(p, "_2x.png") {
@@ -409,14 +382,79 @@ func TestGenerateRandomFilter(t *testing.T) {
 	}
 }
 
+// When no comic passes the filter, only the one shown decides whether the tile is stale,
+// not one that came from the cache and was put aside.
+func TestStaleIsThatOfTheComicShown(t *testing.T) {
+	now := time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)
+	first, second := pick(now, 300, 0), pick(now, 300, 1)
+	for _, tc := range []struct {
+		name  string
+		shown int // the smallest of the comics, all too wide for the tile
+		want  bool
+	}{{"first pick shown", first, true}, {"second pick shown", second, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			down := false // the first pick answers from the cache only
+			f := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := 300
+				if r.URL.Path != "/info.0.json" {
+					if _, err := fmt.Sscanf(r.URL.Path, "/%d", &n); err != nil {
+						t.Errorf("path %s: %v", r.URL.Path, err)
+					}
+				}
+				switch {
+				case down && n == first:
+					w.WriteHeader(http.StatusServiceUnavailable)
+				case !strings.HasSuffix(r.URL.Path, ".png"):
+					testkit.Reply(w, fmt.Sprintf(`{"num":%d,"title":"T","img":"https://example.org/%d.png"}`, n, n))
+				case n == tc.shown:
+					testkit.Reply(w, lineArt(1000, 40))
+				default:
+					testkit.Reply(w, lineArt(1100, 40))
+				}
+			}))
+			m, err := Def.New(modulestest.Common(t, common480), json.RawMessage(`{"mode":"random","filter":"yes"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, down = range []bool{false, true} {
+				env := &modules.Env{Now: now, Loc: time.UTC, Fetch: f}
+				if _, err := m.Generate(t.Context(), env); err != nil {
+					t.Fatal(err)
+				}
+				if env.Stale != (down && tc.want) {
+					t.Errorf("first pick from the cache %v: stale = %v", down, env.Stale)
+				}
+			}
+		})
+	}
+}
+
 func TestGenerateFailsWithoutNetwork(t *testing.T) {
-	old := baseURL
-	baseURL = "http://127.0.0.1:1"
-	t.Cleanup(func() { baseURL = old })
-	m, _ := Def.New(modulestest.Common(t, common480), nil)
+	m, err := Def.New(modulestest.Common(t, common480), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f := fetch.New("")
 	f.Attempts = 1
-	if _, err := m.Generate(context.Background(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: f}); err == nil {
+	f.HTTP = &http.Client{Transport: fetchtest.Rewrite{Target: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}}}
+	if _, err := m.Generate(t.Context(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: f}); err == nil {
 		t.Error("no error without network")
+	}
+}
+
+// The newest comic can be an interactive one without an image.
+func TestAnswerWithoutAComicIsABadResponse(t *testing.T) {
+	for body, want := range map[string]string{
+		`{}`: "https://xkcd.com/info.0.json: no comic number",
+		`{"num":3310,"img":"https://imgs.xkcd.com/comics/"}`: "xkcd 3310 has no image (interactive comic?)",
+	} {
+		m, err := Def.New(modulestest.Common(t, common480), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Generate(t.Context(), &modules.Env{Loc: time.UTC, Fetch: fetchtest.Client(t, testkit.Answer(body))})
+		if err == nil || err.Error() != want || problem.Classify(err) != problem.BadResponse {
+			t.Errorf("%v (kind %v), want %q as a bad response", err, problem.Classify(err), want)
+		}
 	}
 }

@@ -1,5 +1,6 @@
-// Package weather ports inkycal_weather.py: current weather plus four forecasts, from
-// OpenWeatherMap or Open-Meteo (internal/forecast).
+// Package weather shows today's weather: date, conditions, high and low, wind, sun times and
+// a timeline until the evening, from OpenWeatherMap or Open-Meteo (internal/forecast). The
+// settings are those of inkycal_weather.py.
 package weather
 
 import (
@@ -20,12 +21,8 @@ type Module struct {
 
 type rawConfig struct {
 	forecast.Settings
-	RoundTemperature config.FlexBool `json:"round_temperature"`
-	RoundWindspeed   config.FlexBool `json:"round_windspeed"`
-	ForecastInterval string          `json:"forecast_interval"`
-	Units            string          `json:"units"`
-	HourFormat       config.FlexInt  `json:"hour_format"`
-	UseBeaufort      config.FlexBool `json:"use_beaufort"`
+	Units      string         `json:"units"`
+	HourFormat config.FlexInt `json:"hour_format"`
 }
 
 var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Module, error) {
@@ -33,12 +30,8 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if err != nil {
 		return nil, err
 	}
-	s := settings{
-		Fahrenheit: strings.EqualFold(rc.Units, "imperial"),
-		Hour12:     int(rc.HourFormat) == 12,
-		Lang:       c.Language,
-	}
-	return &Module{common: c, src: src, set: s}, nil
+	units := forecast.Units{Fahrenheit: strings.EqualFold(rc.Units, "imperial"), Hour12: rc.HourFormat == 12}
+	return &Module{common: c, src: src, set: settings{Units: units, Lang: c.Language}}, nil
 })
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {

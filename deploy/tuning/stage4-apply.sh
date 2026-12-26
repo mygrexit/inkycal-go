@@ -15,4 +15,4 @@ printf '\n[all]\ncmdline=cmdline-try.txt\n' >>"$B/tryboot.txt"
 sed '1 s/$/ panic=10/' "$B/cmdline.txt" >"$B/cmdline-try.txt"
 [ "$(wc -l <"$B/cmdline-try.txt")" -le 1 ]
 sync
-echo "stage4 prepared: reboot with  systemctl reboot '0 tryboot'"
+echo "stage4 prepared: reboot with  systemctl reboot --reboot-argument='0 tryboot'"

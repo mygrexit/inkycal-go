@@ -29,13 +29,22 @@ function tone(r, g, b) {
   return best;
 }
 
+// inkTone is how a panel's colour ink looks: what the server's preview shows for it.
+export function inkTone(panelInks, colourInk) {
+  if (panelInks === "bw") return INK;
+  if (panelInks === "gray16") return GREY;
+  return colourInk === "yellow" ? YELLOW : RED;
+}
+
 // toPaper recolours RGBA pixels in place. The grain is a fixed hash of the position, so
-// re-rendering the same page gives the same pixels.
-export function toPaper(data, w, h) {
+// re-rendering the same page gives the same pixels. colour replaces the red ink: the
+// gallery's pictures are drawn for a red panel.
+export function toPaper(data, w, h, colour = RED) {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
-      const base = tone(data[i], data[i + 1], data[i + 2]);
+      const ink = tone(data[i], data[i + 1], data[i + 2]);
+      const base = ink === RED ? colour : ink;
       const grain = ((Math.imul(x * 73856093 ^ y * 19349663, 2654435761) >>> 24) % 7) - 3;
       data[i] = base[0] + grain;
       data[i + 1] = base[1] + grain;

@@ -4,14 +4,15 @@ package textfile
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"inkycal/internal/config"
+	"inkycal/internal/fetch"
 	"inkycal/internal/i18n"
 	"inkycal/internal/modules"
 	"inkycal/internal/render"
@@ -48,10 +49,7 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if p == "" {
 		return nil, modules.Missing("filepath")
 	}
-	lower := strings.ToLower(p)
-	m.path = p
-	// upstream only treats https:// as remote; plain http is accepted too
-	m.remote = strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")
+	m.path, m.remote = p, fetch.IsURL(p) // upstream only takes https:// as remote
 	return m, nil
 })
 
@@ -68,19 +66,22 @@ func (m *Module) read(ctx context.Context, env *modules.Env) (string, error) {
 		env.Stale = env.Stale || res.Stale
 		body = res.Body
 	} else {
-		f, err := os.Open(m.path)
-		if err != nil {
-			return "", err
-		}
-		defer f.Close()
-		if body, err = io.ReadAll(io.LimitReader(f, maxFile)); err != nil {
+		var err error
+		if body, err = readFile(m.path); err != nil {
 			return "", err
 		}
 	}
-	if !utf8.Valid(body) {
-		body = []byte(strings.ToValidUTF8(string(body), "�"))
+	return strings.ToValidUTF8(string(body), "�"), nil
+}
+
+// readFile reads a file up to maxFile.
+func readFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-	return string(body), nil
+	body, err := io.ReadAll(io.LimitReader(f, maxFile))
+	return body, errors.Join(err, f.Close())
 }
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {
@@ -180,16 +181,8 @@ func parse(text string) []para {
 	text = strings.TrimPrefix(text, "\ufeff")
 	var out []para
 	for line := range strings.SplitSeq(text, "\n") {
-		indent := 0
-		for _, r := range line {
-			if r == ' ' {
-				indent++
-			} else if r == '\t' {
-				indent += 4
-			} else {
-				break
-			}
-		}
+		lead := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		indent := len(lead) + 3*strings.Count(lead, "\t")
 		line = strings.TrimSpace(line)
 		if line == "" {
 			if len(out) > 0 && !out[len(out)-1].Blank {
@@ -226,7 +219,6 @@ type line struct {
 	MarkerX     int
 	Text        string
 	Style       render.Style
-	para        int // index of the source paragraph
 }
 
 type metrics struct {
@@ -251,9 +243,10 @@ func newMetrics(c *render.Canvas, size int) metrics {
 
 // layout typesets paragraphs from the top until the next line would not fit
 // above limit (a baseline + descender). It returns the lines and the index of
-// the first paragraph not started; cut reports a paragraph broken off mid-way.
-func layout(c *render.Canvas, ps []para, m metrics, limit int) (lines []line, next int, cut bool) {
+// the first paragraph not started; one broken off mid-way ends in "…".
+func layout(c *render.Canvas, ps []para, m metrics, limit int) (lines []line, next int) {
 	y := m.capH
+	deepest := max(1, c.W/3/m.level) // deeper text would start beside the tile
 	for i, p := range ps {
 		if p.Blank {
 			y += m.gap
@@ -266,21 +259,22 @@ func layout(c *render.Canvas, ps []para, m metrics, limit int) (lines []line, ne
 				y += m.gap
 			}
 		}
-		x := p.Level * m.level
+		level := min(p.Level, deepest)
+		x := level * m.level
 		markerX := x
 		if p.Marker != "" {
-			markerX = (p.Level - 1) * m.level
+			markerX = (level - 1) * m.level
 			x = markerX + max(m.level, c.Advance(p.Marker, st)+c.Advance(" ", st)*2)
 		}
 		for j, t := range c.WrapStyle(p.Text, st, c.W-x, c.W-x) {
 			if y+m.desc > limit {
 				if j > 0 {
 					lines[len(lines)-1].Text = c.Fit(lines[len(lines)-1].Text+" …", st, c.W-x)
-					return lines, i + 1, true
+					return lines, i + 1
 				}
-				return lines, i, false
+				return lines, i
 			}
-			l := line{X: x, Baseline: y, Text: t, Style: st, para: i}
+			l := line{X: x, Baseline: y, Text: t, Style: st}
 			if j == 0 {
 				l.Marker, l.MarkerX = p.Marker, markerX
 			}
@@ -291,7 +285,7 @@ func layout(c *render.Canvas, ps []para, m metrics, limit int) (lines []line, ne
 			y += m.gap / 2
 		}
 	}
-	return lines, len(ps), false
+	return lines, len(ps)
 }
 
 // count is the number of non-blank paragraphs in ps.
@@ -310,12 +304,13 @@ func count(ps []para) int {
 // the first. What does not fit is counted in a small last line.
 func draw(c *render.Canvas, ps []para, size int, lang string) {
 	m := newMetrics(c, size)
-	lines, next, _ := layout(c, ps, m, c.H)
-	rest := count(ps[next:])
-	if rest > 0 {
-		// leave room for the "+ n more" line and lay out again
-		lines, next, _ = layout(c, ps, m, c.H-m.step)
-		rest = count(ps[next:])
+	lines, next := layout(c, ps, m, c.H)
+	rest := 0
+	if count(ps[next:]) > 0 {
+		// Keep a line for "+ n more", unless that would leave no text at all.
+		if fewer, next := layout(c, ps, m, c.H-m.step); len(fewer) > 0 || len(lines) == 0 {
+			lines, rest = fewer, count(ps[next:])
+		}
 	}
 	for _, l := range lines {
 		if l.Marker != "" {

@@ -5,7 +5,8 @@
 #
 # Options (append after "sh -s --"):
 #   --pisugar      install pisugar-server + pisugar-poweroff and switch on battery mode
-#   --no-pisugar   skip PiSugar even if one is detected
+#   --no-pisugar   skip PiSugar even if one is detected, battery mode off
+#                  (without either, battery mode stays as settings.json has it)
 #   --binary PATH  use a local inkycal binary instead of downloading the release
 #   --dev          install the development build (pre-release "dev-build"); run again
 #                  without --dev to go back to the latest stable release
@@ -21,12 +22,13 @@ REPO=mygrexit/inkycal-go
 PISUGAR_VERSION=2.3.5
 
 pisugar=auto
+asked="" # 1 = battery mode as the options say, whatever settings.json has
 binary=""
 channel=stable
 while [ $# -gt 0 ]; do
 	case "$1" in
-	--pisugar) pisugar=yes ;;
-	--no-pisugar) pisugar=no ;;
+	--pisugar) pisugar=yes; asked=1 ;;
+	--no-pisugar) pisugar=no; asked=1 ;;
 	--binary) binary="$2"; shift ;;
 	--dev) channel=dev ;;
 	*) echo "unknown option: $1" >&2; exit 2 ;;
@@ -76,7 +78,10 @@ else
 	else
 		base="https://github.com/$REPO/releases/latest/download"
 	fi
-	curl -fsSL -o "$tmp/inkycal" "$base/inkycal-linux-$ARCH"
+	if ! code=$(curl -fsSL -w '%{http_code}' -o "$tmp/inkycal" "$base/inkycal-linux-$ARCH"); then
+		[ "$channel $code" != "stable 404" ] || die "there is no stable release to download. To install the development build, run this again ending in: sudo sh -s -- --dev"
+		exit 1 # curl has said why
+	fi
 	curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
 	(cd "$tmp" && grep " inkycal-linux-$ARCH\$" SHA256SUMS | sed "s/inkycal-linux-$ARCH\$/inkycal/" | sha256sum -c -) \
 		|| die "checksum mismatch"
@@ -86,9 +91,14 @@ install -m 0755 "$tmp/inkycal" /usr/local/bin/inkycal
 # SPI (+ the 12.48" panel drives its chip selects as GPIOs: the SPI driver must not claim them)
 reboot=""
 CONFIG="$BOOT/config.txt"
+# A file edited on a PC may end without a newline: the new line would become part of its last one.
+add_config() {
+	[ -z "$(tail -c 1 "$CONFIG")" ] || echo >> "$CONFIG"
+	echo "$1" >> "$CONFIG"
+}
 if ! grep -q '^dtparam=spi=on' "$CONFIG"; then
 	say "enabling SPI"
-	echo 'dtparam=spi=on' >> "$CONFIG"
+	add_config 'dtparam=spi=on'
 	reboot=1
 fi
 # The 12.48" and the IT8951 panels drive chip select as a plain GPIO (8, and 7 for the 12.48").
@@ -96,7 +106,7 @@ case "$MODEL" in
 epd_12_in_48* | 7_in_8 | 9_in_7 | 10_in_3)
 	if ! grep -q '^dtoverlay=spi0-0cs' "$CONFIG"; then
 		say "adding dtoverlay=spi0-0cs (the panel drives its chip selects itself)"
-		echo 'dtoverlay=spi0-0cs' >> "$CONFIG"
+		add_config 'dtoverlay=spi0-0cs'
 		grep -q '^dtoverlay=spi0-0cs' "$CONFIG" || die "could not add dtoverlay=spi0-0cs to $CONFIG"
 		reboot=1
 	fi ;;
@@ -127,7 +137,7 @@ if [ "$pisugar" = auto ]; then
 fi
 if [ "$pisugar" = yes ] && ! grep -q '^dtparam=i2c_arm=on' "$CONFIG"; then
 	say "enabling I2C for the PiSugar"
-	echo 'dtparam=i2c_arm=on' >> "$CONFIG"
+	add_config 'dtparam=i2c_arm=on'
 	reboot=1
 fi
 battery=0
@@ -154,23 +164,32 @@ if [ "$pisugar" = yes ]; then
 	if pisugar_install; then
 		battery=1
 	else
-		echo "WARNING: PiSugar install failed, staying in always-on mode"
+		asked=""
+		echo "WARNING: PiSugar install failed, battery mode stays as it was"
 	fi
 fi
 
 cp -n "$SETTINGS" "$SETTINGS.before-inkycal-go" 2>/dev/null || true
-python3 - "$SETTINGS" "$battery" <<'EOF'
+# prints 1 when the settings that come out of it are battery mode
+battery=$(python3 - "$SETTINGS" "$battery" "$asked" <<'EOF'
 import json, sys
-p, battery = sys.argv[1], sys.argv[2] == "1"
+p, battery, asked = sys.argv[1], sys.argv[2] == "1", sys.argv[3] == "1"
 with open(p, encoding="utf-8-sig") as f:
     d = json.load(f)
 d.setdefault("image_hash", True)
-d["use_pi_sugar"] = battery
-d["shutdown_after_run"] = battery
+keys = ("use_pi_sugar", "shutdown_after_run")
+for key in keys:
+    if asked or d.get(key) is None:
+        d[key] = battery
 with open(p, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=4, ensure_ascii=False)
     f.write("\n")
+print(int(all(str(d[key]).lower() == "true" for key in keys)))
 EOF
+)
+if [ "$pisugar" = yes ] && [ "$battery" = 0 ]; then
+	echo "NOTE: battery mode is off in $SETTINGS. To switch it on, run this again with --pisugar."
+fi
 
 # Service
 cat > /etc/systemd/system/inkycal-go.service <<'EOF'

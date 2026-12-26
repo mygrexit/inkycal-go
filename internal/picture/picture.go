@@ -20,23 +20,25 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
 // Load reads an image from an http(s) URL or a local path.
 func Load(ctx context.Context, f *fetch.Client, src string) (img image.Image, stale bool, err error) {
-	var data []byte
-	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
-		res, err := f.Get(ctx, src, nil)
-		if err != nil {
-			return nil, false, err
-		}
-		data, stale = res.Body, res.Stale
-	} else if data, err = os.ReadFile(src); err != nil {
+	if fetch.IsURL(src) {
+		stale, err = f.GetParsed(ctx, src, nil, func(body []byte) (err error) {
+			img, err = Decode(body)
+			return problem.Mark(problem.BadResponse, err)
+		})
+		return img, stale, err
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
 		return nil, false, fmt.Errorf("picture: %w", err)
 	}
 	img, err = Decode(data)
-	return img, stale, err
+	return img, false, err
 }
 
 // Decode understands PNG, JPEG, GIF, BMP and WebP.
@@ -57,27 +59,20 @@ func Flatten(img image.Image) *image.RGBA {
 	return out
 }
 
-// Autoflip turns img by 90° when its shape does not match orientation
-// ("horizontal" wants landscape, "vertical" portrait). Anything else leaves it as is.
-func Autoflip(img image.Image, orientation string) image.Image {
-	if NeedsFlip(img.Bounds().Dx(), img.Bounds().Dy(), orientation) {
-		return Rotate90(img)
-	}
-	return img
-}
-
-// NeedsFlip reports whether Autoflip would turn a w×h image.
+// NeedsFlip reports whether a w×h image has to be turned to match orientation
+// ("horizontal" wants landscape, "vertical" portrait; anything else takes both).
 func NeedsFlip(w, h int, orientation string) bool {
 	return (orientation == "horizontal" && h > w) || (orientation == "vertical" && w > h)
 }
 
 // Rotate90 turns img counter-clockwise by 90°, like PIL's rotate(90, expand=True).
-func Rotate90(img image.Image) *image.RGBA {
+func Rotate90(img *image.RGBA) *image.RGBA {
 	b := img.Bounds()
-	out := image.NewRGBA(image.Rect(0, 0, b.Dy(), b.Dx()))
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			out.Set(y, b.Dx()-1-x, img.At(b.Min.X+x, b.Min.Y+y))
+	w, h := b.Dx(), b.Dy()
+	out := image.NewRGBA(image.Rect(0, 0, h, w))
+	for y := range h {
+		for x := range w {
+			out.SetRGBA(y, w-1-x, img.RGBAAt(b.Min.X+x, b.Min.Y+y))
 		}
 	}
 	return out
@@ -104,10 +99,10 @@ const (
 	BWY Palette = "bwy"
 )
 
-// ParsePalette accepts the Python tokens. Grey levels can't be shown by a 1-bit
-// panel, so "16gray" dithers to black and white.
+// ParsePalette accepts the Python tokens in any case. Grey levels can't be shown by a
+// 1-bit panel, so "16gray" dithers to black and white.
 func ParsePalette(s string) (Palette, error) {
-	switch s {
+	switch s = strings.ToLower(strings.TrimSpace(s)); s {
 	case "", "bw", "16gray", "gray16":
 		return BW, nil
 	case "bwr":
@@ -135,9 +130,10 @@ func (p Palette) entries() []entry {
 	return es
 }
 
-// Draw maps img to the palette and sets it on c with its top-left corner at (x, y).
+// Draw maps img (opaque, see Flatten) to the palette and sets it on c with its top-left
+// corner at (x, y).
 // With dither, quantisation errors are spread to the neighbours (Floyd–Steinberg).
-func Draw(c *render.Canvas, img image.Image, x, y int, p Palette, dither bool) {
+func Draw(c *render.Canvas, img *image.RGBA, x, y int, p Palette, dither bool) {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	pal := p.entries()
@@ -145,8 +141,8 @@ func Draw(c *render.Canvas, img image.Image, x, y int, p Palette, dither bool) {
 	cur, next := make([][3]float64, w+2), make([][3]float64, w+2)
 	for py := range h {
 		for px := range w {
-			r16, g16, b16, _ := img.At(b.Min.X+px, b.Min.Y+py).RGBA()
-			v := [3]float64{float64(r16>>8) + cur[px+1][0], float64(g16>>8) + cur[px+1][1], float64(b16>>8) + cur[px+1][2]}
+			at := img.RGBAAt(b.Min.X+px, b.Min.Y+py)
+			v := [3]float64{float64(at.R) + cur[px+1][0], float64(at.G) + cur[px+1][1], float64(at.B) + cur[px+1][2]}
 			best, bestD := pal[0], -1.0
 			for _, e := range pal {
 				dr, dg, db := v[0]-e.r, v[1]-e.g, v[2]-e.b
@@ -169,8 +165,6 @@ func Draw(c *render.Canvas, img image.Image, x, y int, p Palette, dither bool) {
 			}
 		}
 		cur, next = next, cur
-		for i := range next {
-			next[i] = [3]float64{}
-		}
+		clear(next)
 	}
 }

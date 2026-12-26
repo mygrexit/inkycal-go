@@ -1,8 +1,11 @@
 package schedule
 
 import (
+	"math"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 func at(h, m, s int) time.Time { return time.Date(2026, 10, 10, h, m, s, 0, time.UTC) }
@@ -27,14 +30,54 @@ func TestNextWake(t *testing.T) {
 }
 
 func TestNextWakeAcrossDST(t *testing.T) {
-	berlin, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip("no tzdata")
-	}
+	berlin := testkit.Berlin(t)
 	now := time.Date(2026, 3, 29, 1, 30, 0, 0, berlin) // clocks jump 02:00 → 03:00
 	got := NextWake(now, 60, time.Minute)
 	if got.Hour() != 3 || got.Sub(now) != 30*time.Minute {
 		t.Errorf("got %s (in %s)", got, got.Sub(now))
+	}
+}
+
+// In autumn one hour comes twice, and the slots of both count. time.Date takes such a time
+// as the second one in Berlin and as the first one in New York.
+func TestNextWakeInTheHourThatComesTwice(t *testing.T) {
+	for _, c := range []struct {
+		zone     string
+		back     time.Time // when the clocks go back
+		interval int
+	}{
+		{"Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 15},
+		{"Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 60},
+		{"America/New_York", time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC), 15},
+		{"America/New_York", time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC), 60},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		interval := time.Duration(c.interval) * time.Minute
+		for now := c.back.Add(-2 * time.Hour); now.Before(c.back.Add(2 * time.Hour)); now = now.Add(interval) {
+			got := NextWake(now.In(loc), c.interval, 90*time.Second)
+			if d := got.Sub(now); d != interval || got.Location() != loc {
+				t.Errorf("every %d min, at %s: sleeps %s until %s", c.interval, now.In(loc), d, got)
+			}
+		}
+	}
+}
+
+// An absurd interval must still end in a time to wake up.
+func TestNextWakeHugeInterval(t *testing.T) {
+	for _, interval := range []int{math.MaxInt32, math.MaxInt - 1440, math.MaxInt} {
+		done := make(chan time.Time, 1)
+		go func() { done <- NextWake(at(10, 7, 0), interval, 90*time.Second) }()
+		select {
+		case got := <-done:
+			if !got.After(at(10, 7, 0)) {
+				t.Errorf("every %d min: %s", interval, got)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("every %d min: no answer", interval)
+		}
 	}
 }
 
@@ -83,10 +126,7 @@ func TestNextWakeAt(t *testing.T) {
 }
 
 func TestNextWakeAtAcrossDST(t *testing.T) {
-	berlin, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip("no tzdata")
-	}
+	berlin := testkit.Berlin(t)
 	now := time.Date(2026, 10, 24, 12, 5, 0, 0, berlin) // night of 25 Oct: 03:00 → 02:00
 	got := NextWakeAt(now, []int{6 * 60}, time.Minute)
 	if got.Day() != 25 || got.Hour() != 6 || got.Minute() != 0 {

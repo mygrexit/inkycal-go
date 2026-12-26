@@ -2,8 +2,11 @@
 
 export const ORIENTATIONS = [
   { value: 0, label: "Normal" },
-  { value: 180, label: "Upside down (cable on the other side)" },
+  { value: 180, label: "Upside down" },
 ];
+
+// panelName is the short name: "7.5″ V2 (B)" of "Waveshare 7.5″ V2 (B) · 800 × 480".
+export const panelName = p => p.name.split(" · ")[0].replace("Waveshare ", "");
 
 // groupPanels filters by every word of the query and keeps the catalog's size order.
 export function groupPanels(list, query) {

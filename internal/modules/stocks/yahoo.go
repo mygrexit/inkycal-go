@@ -1,21 +1,19 @@
 package stocks
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
+	"sync"
 
 	"inkycal/internal/fetch"
-	"inkycal/internal/problem"
 )
 
-// yahooBaseURL is a variable so tests can point it at an httptest server.
-// The chart endpoint is unofficial (it is what Yahoo's own pages and yfinance use)
-// and may change or start refusing requests without notice.
-var yahooBaseURL = "https://query1.finance.yahoo.com/v8/finance/chart/"
+// baseURL is the chart endpoint. It is unofficial (it is what Yahoo's own pages and
+// yfinance use) and may change or start refusing requests without notice.
+const baseURL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 
 // quote is what one ticker shows: the last month of closes and the day's move.
 type quote struct {
@@ -56,7 +54,6 @@ type chartResponse struct {
 		Result []struct {
 			Meta struct {
 				Currency           string   `json:"currency"`
-				Symbol             string   `json:"symbol"`
 				ShortName          string   `json:"shortName"`
 				LongName           string   `json:"longName"`
 				InstrumentType     string   `json:"instrumentType"`
@@ -80,16 +77,12 @@ type chartResponse struct {
 var minorUnits = map[string]string{"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ZAC": "ZAR", "ILA": "ILS"}
 
 func chartURL(ticker string) string {
-	return yahooBaseURL + url.PathEscape(ticker) + "?range=1mo&interval=1d"
+	return baseURL + url.PathEscape(ticker) + "?range=1mo&interval=1d"
 }
 
 // parseChart turns a chart response into a quote. Missing closes (holidays,
 // halted days) are skipped; the live price replaces the last close, as yfinance does.
-func parseChart(ticker string, body []byte) (quote, error) {
-	var r chartResponse
-	if err := json.Unmarshal(body, &r); err != nil {
-		return quote{}, problem.Mark(problem.BadResponse, fmt.Errorf("%s: invalid JSON: %w", ticker, err))
-	}
+func parseChart(ticker string, r chartResponse) (quote, error) {
 	if e := r.Chart.Error; e != nil {
 		return quote{}, fmt.Errorf("%s: %s: %s", ticker, e.Code, e.Description)
 	}
@@ -98,22 +91,19 @@ func parseChart(ticker string, body []byte) (quote, error) {
 	}
 	res := r.Chart.Result[0]
 	m := res.Meta
-	q := quote{Name: m.ShortName, Currency: m.Currency, Index: m.InstrumentType == "INDEX", Precision: 2}
-	if p := m.RegularMarketPct; p != nil && !math.IsNaN(*p) && !math.IsInf(*p, 0) {
-		q.DayPct = p
-	}
-	if q.Name == "" {
-		q.Name = m.LongName
-	}
-	if q.Name == "" {
-		q.Name = ticker
+	q := quote{
+		Name:      cmp.Or(m.ShortName, m.LongName, ticker),
+		Currency:  m.Currency,
+		Index:     m.InstrumentType == "INDEX",
+		Precision: 2,
+		DayPct:    m.RegularMarketPct,
 	}
 	if m.PriceHint != nil && *m.PriceHint >= 0 && *m.PriceHint <= 6 {
 		q.Precision = *m.PriceHint
 	}
 	if len(res.Indicators.Quote) > 0 {
 		for _, c := range res.Indicators.Quote[0].Close {
-			if c != nil && !math.IsNaN(*c) && !math.IsInf(*c, 0) {
+			if c != nil {
 				q.Closes = append(q.Closes, *c)
 			}
 		}
@@ -150,22 +140,20 @@ type result struct {
 // battery wake) and keeps their order.
 func fetchAll(ctx context.Context, fc *fetch.Client, tickers []string) []result {
 	out := make([]result, len(tickers))
-	done := make(chan struct{})
+	var wg sync.WaitGroup
 	for i, t := range tickers {
-		go func() {
-			defer func() { done <- struct{}{} }()
-			res, err := fc.Get(ctx, chartURL(t), nil)
+		wg.Go(func() {
+			var answer chartResponse
+			stale, err := fc.GetJSON(ctx, chartURL(t), nil, &answer)
 			if err != nil {
 				out[i].Err = err
 				return
 			}
-			out[i].Stale = res.Stale
-			out[i].Quote, out[i].Err = parseChart(t, res.Body)
-		}()
+			out[i].Stale = stale
+			out[i].Quote, out[i].Err = parseChart(t, answer)
+		})
 	}
-	for range tickers {
-		<-done
-	}
+	wg.Wait()
 	return out
 }
 

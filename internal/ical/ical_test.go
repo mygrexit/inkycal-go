@@ -1,16 +1,11 @@
 package ical
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"inkycal/internal/fetch"
+	"inkycal/internal/testkit"
 )
 
 const testICS = `BEGIN:VCALENDAR
@@ -60,22 +55,11 @@ END:VEVENT
 END:VCALENDAR
 `
 
-func berlin(t *testing.T) *time.Location {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip("no tzdata")
-	}
-	return loc
-}
-
 func TestParse(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 10, 0, 0, 0, 0, loc)
 	to := from.AddDate(0, 0, 14)
-	ev, err := Parse(strings.NewReader(testICS), from, to, loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(testICS), from, to, loc)
 	var got []string
 	for _, e := range ev {
 		got = append(got, e.Start.Format("01-02 15:04")+" "+e.Title)
@@ -99,135 +83,127 @@ func TestParse(t *testing.T) {
 }
 
 func TestParseTimedEventStartingExactlyAtFrom(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 12, 9, 30, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(testICS), from, from.Add(time.Hour), loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(testICS), from, from.Add(time.Hour), loc)
 	if len(ev) != 1 || ev[0].Title != "Zahnarzt" {
 		t.Fatalf("got %+v", ev)
 	}
 }
 
-func TestLoadURLsAndFiles(t *testing.T) {
-	loc := berlin(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(testICS))
-	}))
-	defer srv.Close()
-	file := filepath.Join(t.TempDir(), "local.ics")
-	os.WriteFile(file, []byte(strings.ReplaceAll(testICS, "Zahnarzt", "Lokal")), 0o644)
-	fc := fetch.New(t.TempDir())
-	from := time.Date(2026, 10, 12, 0, 0, 0, 0, loc)
-	ev, stale, err := Load(context.Background(), fc, []string{srv.URL}, []string{file}, from, from.AddDate(0, 0, 1), loc)
-	if err != nil || stale {
-		t.Fatalf("err=%v stale=%v", err, stale)
+func TestParseMultiDayEventStartedTheDayBefore(t *testing.T) {
+	const events = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261012\nDTEND;VALUE=DATE:20261015\nSUMMARY:Urlaub\nEND:VEVENT\n"
+	from := time.Date(2026, 10, 13, 0, 0, 0, 0, testkit.Berlin(t))
+	if got, want := listed(t, events, from, 7), "12 Oct – 15 Oct Urlaub"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
-	titles := map[string]bool{}
+}
+
+// listed parses a calendar of these events and says what it shows from day on: one
+// line per event, all-day ones without a time.
+func listed(t *testing.T, events string, day time.Time, days int) string {
+	t.Helper()
+	ics := "BEGIN:VCALENDAR\n" + events + "END:VCALENDAR\n"
+	ev := parse([]byte(ics), day, day.AddDate(0, 0, days), day.Location())
+	var out []string
 	for _, e := range ev {
-		titles[e.Title] = true
-		if (e.Title == "Zahnarzt" && e.Source != 0) || (e.Title == "Lokal" && e.Source != 1) {
-			t.Errorf("%s: source %d", e.Title, e.Source)
+		layout := "2 Jan 15:04"
+		if e.AllDay {
+			layout = "2 Jan"
+		}
+		out = append(out, e.Start.Format(layout)+" – "+e.End.Format(layout)+" "+e.Title)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestParseLeavesOutCancelledEvents(t *testing.T) {
+	const events = `BEGIN:VEVENT
+UID:single
+DTSTART;TZID=Europe/Berlin:20261012T093000
+DTEND;TZID=Europe/Berlin:20261012T100000
+STATUS:CANCELLED
+SUMMARY:Zahnarzt
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly
+DTSTART;TZID=Europe/Berlin:20261005T180000
+DTEND;TZID=Europe/Berlin:20261005T190000
+RRULE:FREQ=WEEKLY
+STATUS:CONFIRMED
+SUMMARY:Training
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly
+RECURRENCE-ID;TZID=Europe/Berlin:20261012T180000
+DTSTART;TZID=Europe/Berlin:20261012T180000
+DTEND;TZID=Europe/Berlin:20261012T190000
+STATUS:cancelled
+SUMMARY:Training
+END:VEVENT
+`
+	monday := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	if got := listed(t, events, monday, 1); got != "" {
+		t.Errorf("on the day of the cancelled events:\n%s", got)
+	}
+	if got, want := listed(t, events, monday, 8), "19 Oct 18:00 – 19 Oct 19:00 Training"; got != want {
+		t.Errorf("the series goes on: got %q, want %q", got, want)
+	}
+}
+
+// Some programs write an all-day event as midnight to midnight. It stays one when the day
+// has 23 or 25 hours, alone and as part of a series.
+func TestParseMidnightToMidnightAcrossDST(t *testing.T) {
+	const single = `BEGIN:VEVENT
+DTSTART;TZID=W. Europe Standard Time:20260329T000000
+DTEND;TZID=W. Europe Standard Time:20260330T000000
+SUMMARY:Umzug
+END:VEVENT
+`
+	const sundays = `BEGIN:VEVENT
+DTSTART;TZID=W. Europe Standard Time:20260322T000000
+DTEND;TZID=W. Europe Standard Time:20260323T000000
+RRULE:FREQ=WEEKLY
+SUMMARY:Papa-Tag
+END:VEVENT
+`
+	loc := testkit.Berlin(t)
+	for _, c := range []struct {
+		name, events string
+		day          time.Time
+		want         string
+	}{
+		{"23 hours", single, time.Date(2026, 3, 29, 0, 0, 0, 0, loc), "29 Mar – 30 Mar Umzug"},
+		{"series, 23 hours", sundays, time.Date(2026, 3, 29, 0, 0, 0, 0, loc), "29 Mar – 30 Mar Papa-Tag"},
+		{"series, the day after", sundays, time.Date(2026, 3, 30, 0, 0, 0, 0, loc), ""},
+		{"series, 25 hours", sundays, time.Date(2026, 10, 25, 0, 0, 0, 0, loc), "25 Oct – 26 Oct Papa-Tag"},
+	} {
+		if got := listed(t, c.events, c.day, 1); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if !titles["Zahnarzt"] || !titles["Lokal"] || !titles["Training"] {
-		t.Errorf("titles: %v", titles)
-	}
 }
 
-func TestLoadFailsWithoutCache(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-	fc := fetch.New("")
-	fc.Attempts = 1
-	now := time.Now()
-	if _, _, err := Load(context.Background(), fc, []string{srv.URL}, nil, now, now.Add(time.Hour), time.UTC); err == nil {
-		t.Fatal("expected error")
-	}
-}
-
-func TestParseMultiDayEventStartedTheDayBefore(t *testing.T) {
-	loc := berlin(t)
-	ics := `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:test
-BEGIN:VEVENT
-UID:holiday
-DTSTAMP:20261001T000000Z
-DTSTART;VALUE=DATE:20261012
-DTEND;VALUE=DATE:20261015
-SUMMARY:Urlaub
-END:VEVENT
-END:VCALENDAR
-`
-	from := time.Date(2026, 10, 13, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 7), loc)
+// In Chile the clocks skip midnight on 6 September 2026: that day begins at 01:00.
+func TestParseDayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ev) != 1 || ev[0].Title != "Urlaub" {
-		t.Fatalf("day 2 of a 3-day event missing: %+v", ev)
-	}
-}
-
-func TestParseQuotedAndCustomTZIDUseLocalTime(t *testing.T) {
-	loc := berlin(t)
-	old := time.Local
-	time.Local = loc // Outlook's custom zones are assumed to be the device's zone
-	defer func() { time.Local = old }()
-	ics := `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:test
-BEGIN:VEVENT
-UID:quoted
-DTSTAMP:20261001T000000Z
-DTSTART;TZID="W. Europe Standard Time":20261013T080000
-DTEND;TZID="W. Europe Standard Time":20261013T083000
-SUMMARY:Quoted
-END:VEVENT
-BEGIN:VEVENT
-UID:custom
-DTSTAMP:20261001T000000Z
-DTSTART;TZID=Customized Time Zone:20261013T090000
-DTEND;TZID=Customized Time Zone:20261013T093000
-SUMMARY:Custom
-END:VEVENT
-END:VCALENDAR
-`
-	from := time.Date(2026, 10, 13, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 1), loc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]int{}
-	for _, e := range ev {
-		got[e.Title] = e.Start.Hour()
-	}
-	if got["Quoted"] != 8 || got["Custom"] != 9 {
-		t.Errorf("local hours: %v (want Quoted 8, Custom 9)", got)
-	}
-}
-
-func TestLoadKeepsWorkingCalendarsWhenOneFails(t *testing.T) {
-	loc := berlin(t)
-	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(testICS)) }))
-	defer good.Close()
-	bad := httptest.NewServer(http.NotFoundHandler())
-	bad.Close()
-	fc := fetch.New("")
-	fc.Attempts = 1
-	from := time.Date(2026, 10, 12, 0, 0, 0, 0, loc)
-	ev, stale, err := Load(context.Background(), fc, []string{bad.URL, good.URL}, nil, from, from.AddDate(0, 0, 1), loc)
-	if err != nil || len(ev) == 0 {
-		t.Fatalf("one dead calendar broke the others: err=%v events=%d", err, len(ev))
-	}
-	if !stale {
-		t.Error("partial result must be marked stale")
-	}
-	for _, e := range ev {
-		if e.Source != 1 {
-			t.Errorf("%s: source %d, want 1 (index kept for labels)", e.Title, e.Source)
+	const daily = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20260904\nRRULE:FREQ=DAILY;UNTIL=20260907\nEXDATE;VALUE=DATE:20260905\nSUMMARY:Feria\nEND:VEVENT\n"
+	const single = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20260906\nDTEND;VALUE=DATE:20260907\nSUMMARY:Feriado\nEND:VEVENT\n"
+	const from6 = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20260906\nRRULE:FREQ=DAILY;UNTIL=20260908\nEXDATE;VALUE=DATE:20260907\nSUMMARY:Feria\nEND:VEVENT\n"
+	const until6 = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20260905\nRRULE:FREQ=DAILY;UNTIL=20260906\nSUMMARY:Feria\nEND:VEVENT\n"
+	const timed = "BEGIN:VEVENT\nDTSTART:20260905T200000\nDTEND:20260905T210000\nRRULE:FREQ=DAILY;COUNT=3\nSUMMARY:Curso\nEND:VEVENT\n"
+	for name, c := range map[string]struct{ events, want string }{
+		"daily":            {daily, "4 Sep – 5 Sep Feria\n6 Sep – 7 Sep Feria\n7 Sep – 8 Sep Feria"},
+		"one day":          {single, "6 Sep – 7 Sep Feriado"},
+		"daily from then":  {from6, "6 Sep – 7 Sep Feria\n8 Sep – 9 Sep Feria"},
+		"daily until then": {until6, "5 Sep – 6 Sep Feria\n6 Sep – 7 Sep Feria"},
+		"timed": {timed, "5 Sep 20:00 – 5 Sep 21:00 Curso\n6 Sep 20:00 – 6 Sep 21:00 Curso\n" +
+			"7 Sep 20:00 – 7 Sep 21:00 Curso"},
+	} {
+		if got := listed(t, c.events, time.Date(2026, 9, 1, 0, 0, 0, 0, loc), 14); got != c.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", name, got, c.want)
 		}
 	}
 }

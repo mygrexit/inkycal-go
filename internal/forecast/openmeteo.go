@@ -10,6 +10,7 @@ import (
 
 	"inkycal/internal/fetch"
 	"inkycal/internal/i18n"
+	"inkycal/internal/problem"
 )
 
 const openMeteoURL = "https://api.open-meteo.com/v1/forecast"
@@ -26,13 +27,13 @@ type omResponse struct {
 		UV        *float64 `json:"uv_index"`
 	} `json:"current"`
 	Hourly struct {
-		Time   []int64   `json:"time"`
-		Temp   []float64 `json:"temperature_2m"`
-		Code   []int     `json:"weather_code"`
-		Precip []float64 `json:"precipitation"`
-		Wind   []float64 `json:"wind_speed_10m"`
-		Gust   []float64 `json:"wind_gusts_10m"`
-		IsDay  []int     `json:"is_day"`
+		Time   []int64    `json:"time"`
+		Temp   []*float64 `json:"temperature_2m"` // null for an hour without a value
+		Code   []*int     `json:"weather_code"`
+		Precip []float64  `json:"precipitation"`
+		Wind   []float64  `json:"wind_speed_10m"`
+		Gust   []float64  `json:"wind_gusts_10m"`
+		IsDay  []int      `json:"is_day"`
 	} `json:"hourly"`
 	Daily struct {
 		Sunrise []int64 `json:"sunrise"`
@@ -59,7 +60,7 @@ func (o openMeteo) fetch(ctx context.Context, fc *fetch.Client, loc *time.Locati
 	q.Set("longitude", strconv.FormatFloat(o.lon, 'f', -1, 64))
 	q.Set("current", cur)
 	q.Set("hourly", "temperature_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m,is_day")
-	q.Set("daily", "temperature_2m_max,sunrise,sunset") // as before: the URL keys the offline cache
+	q.Set("daily", "temperature_2m_max,sunrise,sunset") // the maximum is not read, but the URL keys the offline cache
 	q.Set("wind_speed_unit", "ms")
 	q.Set("timezone", "auto")
 	q.Set("timeformat", "unixtime")
@@ -72,7 +73,7 @@ func (o openMeteo) fetch(ctx context.Context, fc *fetch.Client, loc *time.Locati
 	h := r.Hourly
 	n := len(h.Time)
 	if n == 0 || len(h.Temp) < n || len(h.Code) < n || len(h.Precip) < n || len(h.Wind) < n || len(h.Gust) < n || len(h.IsDay) < n {
-		return Report{}, errors.New("Open-Meteo answer without hourly data")
+		return Report{}, problem.Mark(problem.BadResponse, errors.New("Open-Meteo answer without hourly data"))
 	}
 	out := Report{Stale: stale, Now: Current{
 		Icon:        wmoIcon(r.Current.Code, r.Current.IsDay == 1),
@@ -93,10 +94,10 @@ func (o openMeteo) fetch(ctx context.Context, fc *fetch.Client, loc *time.Locati
 	}
 	for i := range n {
 		at := time.Unix(h.Time[i], 0).In(loc)
-		if at.Hour()%3 != 0 {
+		if at.Hour()%3 != 0 || h.Temp[i] == nil || h.Code[i] == nil {
 			continue
 		}
-		p := Point{Time: at, Temp: h.Temp[i], Icon: wmoIcon(h.Code[i], h.IsDay[i] == 1),
+		p := Point{Time: at, Temp: *h.Temp[i], Icon: wmoIcon(*h.Code[i], h.IsDay[i] == 1),
 			Wind: h.Wind[i], Gust: max(h.Gust[i], h.Wind[i])}
 		for j := max(0, i-2); j <= i; j++ { // each value is the preceding hour's sum
 			p.Precip += h.Precip[j]

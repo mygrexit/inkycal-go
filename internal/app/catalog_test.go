@@ -4,7 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
+	"strings"
 	"testing"
 
 	"inkycal/internal/modules"
@@ -23,7 +24,7 @@ func TestCatalogMatchesRegistry(t *testing.T) {
 			t.Errorf("Registry has %q without Meta in Catalog", name)
 		}
 	}
-	if !sort.SliceIsSorted(Catalog, func(i, j int) bool { return Catalog[i].Title < Catalog[j].Title }) {
+	if !slices.IsSortedFunc(Catalog, func(a, b modules.Meta) int { return strings.Compare(a.Title, b.Title) }) {
 		t.Error("Catalog is not sorted by title")
 	}
 }
@@ -31,6 +32,7 @@ func TestCatalogMatchesRegistry(t *testing.T) {
 // Every key upstream's generator writes is editable in the builder, or listed here as
 // read by upstream only.
 var upstreamOnlyKeys = map[string]map[string]bool{
+	"Weather":     {"forecast_interval": true, "round_temperature": true, "round_windspeed": true, "use_beaufort": true},
 	"Fullweather": {"orientation": true, "keep_history": true, "font": true, "chart_title": true, "weekly_title": true, "icon_outline": true},
 }
 
@@ -68,17 +70,30 @@ func TestCatalogCoversUpstreamKeys(t *testing.T) {
 	}
 }
 
-// The builder groups the palette and shows an icon per module; format fields offer
-// options (rendered as examples) instead of token strings.
+// The builder groups the gallery; format fields offer options (rendered as examples)
+// instead of token strings.
 func TestCatalogIsFriendly(t *testing.T) {
 	groups := map[string]bool{"weather": true, "calendar": true, "info": true, "pictures": true}
 	for _, m := range Catalog {
-		if !groups[m.Group] || m.Icon == "" {
-			t.Errorf("%s: group %q icon %q", m.Name, m.Group, m.Icon)
+		if !groups[m.Group] {
+			t.Errorf("%s: group %q", m.Name, m.Group)
 		}
 		for _, f := range m.Fields {
 			if (f.Key == "date_format" || f.Key == "time_format") && (f.Kind != modules.KindSelect || len(f.Options) < 3 || !f.Custom) {
 				t.Errorf("%s.%s: want a select of formats with a custom option", m.Name, f.Key)
+			}
+		}
+	}
+}
+
+// Whatever a new tile cannot work without has the words for its button in the builder. A
+// place stands for its coordinates.
+func TestCatalogAsksForWhatIsRequired(t *testing.T) {
+	for _, m := range Catalog {
+		for _, f := range m.Fields {
+			required := f.Required && !f.Advanced && f.Default == nil || f.Kind == modules.KindPlace
+			if required != (f.Ask != "") {
+				t.Errorf("%s: %q needs an answer: %v, but Ask is %q", m.Name, f.Key, required, f.Ask)
 			}
 		}
 	}

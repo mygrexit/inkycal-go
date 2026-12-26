@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toPaper, PAPER, INK, RED, YELLOW, GREY } from "./paper.js";
+import { toPaper, inkTone, PAPER, INK, RED, YELLOW, GREY } from "./paper.js";
 
 const px = (r, g, b) => [r, g, b, 255];
 
@@ -31,4 +31,15 @@ test("toPaper keeps yellow and grey panels truthful", () => {
   assert.ok(near(at(0), YELLOW), `yellow ${at(0)}`);
   assert.ok(near(at(1), GREY), `grey ${at(1)}`);
   assert.ok(near(at(2), PAPER), `grey panel paper ${at(2)}`);
+});
+
+test("a gallery picture takes the colour of the chosen panel, black stays black", () => {
+  assert.equal(inkTone("bwr", undefined), RED);
+  assert.equal(inkTone("bwr", "yellow"), YELLOW);
+  assert.equal(inkTone("bw", "yellow"), INK);
+  assert.equal(inkTone("gray16"), GREY);
+  const data = new Uint8ClampedArray([...px(196, 22, 28), ...px(0, 0, 0)]);
+  toPaper(data, 2, 1, YELLOW);
+  assert.ok(Math.abs(data[1] - YELLOW[1]) <= 6, `green is ${data[1]}`);
+  assert.ok(Math.abs(data[5] - INK[1]) <= 6, `green is ${data[5]}`);
 });

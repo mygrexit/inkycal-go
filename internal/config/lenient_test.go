@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"inkycal/internal/layout"
+	"inkycal/internal/problem"
 )
 
 func load(t *testing.T, body string) *Settings {
@@ -90,10 +91,32 @@ func TestTilesMarkBrokenTilesParseRejects(t *testing.T) {
 	}
 }
 
-func TestLoadFallsBackToDefaultTheme(t *testing.T) {
-	s := load(t, `{"model":"m","theme":{"font":"comic"},"modules":[{"position":1,"name":"A","config":{}}]}`)
-	if s.Theme != nil || len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "comic") {
-		t.Errorf("theme %+v warnings %q", s.Theme, s.Warnings)
+// A theme with a wrong value or of a wrong type costs the page only its look; the builder
+// refuses to save it.
+func TestBrokenThemeFallsBackToDefault(t *testing.T) {
+	for theme, mention := range map[string]string{
+		`{"font":"comic"}`:           "comic",
+		`{"scale":"1.2"}`:            "scale",
+		`{"colors":"red"}`:           "colors",
+		`{"custom_fonts":["a.ttf"]}`: "custom_fonts",
+		`"dark"`:                     "string",
+	} {
+		body := `{"model":"m","theme":` + theme + `,"modules":[{"position":1,"name":"A","config":{"size":[10,10]}}]}`
+		s := load(t, body)
+		if s.Theme != nil || len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], mention) || len(s.Modules) != 1 {
+			t.Errorf("%s: theme %+v warnings %q modules %d", theme, s.Theme, s.Warnings, len(s.Modules))
+		}
+		if _, err := Parse([]byte(body), "settings"); problem.Classify(err) != problem.Style || !strings.Contains(err.Error(), "theme: ") {
+			t.Errorf("%s: Parse: %v, want a style error naming the theme", theme, err)
+		}
+	}
+}
+
+// Hand-written settings may have the position as text, like the web UI's other numbers.
+func TestModulePositionAsText(t *testing.T) {
+	s := load(t, `{"model":"m","modules":[{"position":"10","name":"B","config":{}},{"position":2,"name":"A","config":{}}]}`)
+	if s.Modules[0].Name != "A" || s.Modules[1].Name != "B" {
+		t.Errorf("order %s, %s", s.Modules[0].Name, s.Modules[1].Name)
 	}
 }
 

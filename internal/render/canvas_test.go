@@ -80,17 +80,6 @@ func TestWriteDropsLinesThatDoNotFit(t *testing.T) {
 	}
 }
 
-func TestAutofitDoesNotChangeCanvasFont(t *testing.T) {
-	c := NewCanvas(400, 100, FontDefault, 14)
-	c.Write(0, 0, 400, 100, "March", TextOpts{Autofit: true})
-	if id, size := c.Font(); id != FontDefault || size != 14 {
-		t.Errorf("font changed to %d/%d", id, size)
-	}
-	if inkIn(c, 0, 0, 400, 30, false) == 0 || inkIn(c, 0, 70, 400, 100, false) == 0 {
-		t.Error("autofit text should span most of the box height")
-	}
-}
-
 func TestIconCentred(t *testing.T) {
 	c := NewCanvas(100, 100, FontDefault, 14)
 	c.Icon(0, 0, 100, 100, "", FontWeather, InkColour, 0.9) // day-sunny
@@ -103,13 +92,13 @@ func TestIconCentred(t *testing.T) {
 }
 
 func TestInkWhiteOnFilledCircle(t *testing.T) {
-	c := NewCanvas(60, 60, FontDefault, 14)
+	c := NewCanvas(60, 60, FontDefault, 24)
 	c.FillCircle(30, 30, 20, InkBlack)
 	c.FillCircle(30, 30, 20, InkColour)
 	if b, col := c.InkAt(30, 30); !b || !col {
 		t.Fatal("circle centre must be ink on both layers")
 	}
-	c.Write(10, 10, 40, 40, "8", TextOpts{Ink: InkWhite, Autofit: true})
+	c.Write(10, 10, 40, 40, "8", TextOpts{Ink: InkWhite})
 	white := 0
 	for y := 10; y < 50; y++ {
 		for x := 10; x < 50; x++ {
@@ -123,7 +112,7 @@ func TestInkWhiteOnFilledCircle(t *testing.T) {
 	}
 }
 
-func TestRoundedRectAndBorder(t *testing.T) {
+func TestRoundedRect(t *testing.T) {
 	c := NewCanvas(50, 30, FontDefault, 14)
 	c.RoundedRect(0, 0, 50, 30, 5, InkBlack)
 	if b, _ := c.InkAt(25, 0); !b {
@@ -138,14 +127,6 @@ func TestRoundedRectAndBorder(t *testing.T) {
 	if b, _ := c.InkAt(25, 15); b {
 		t.Error("outline must not be filled")
 	}
-	d := NewCanvas(100, 100, FontDefault, 14)
-	Border(d, 0, 0, 100, 100, 0, 0.1, 0.1, InkColour)
-	if _, col := d.InkAt(5, 50); !col {
-		t.Error("shrunk border left edge expected at x=5")
-	}
-	if _, col := d.InkAt(0, 50); col {
-		t.Error("border not shrunk")
-	}
 }
 
 func TestPasteOnlyCopiesInk(t *testing.T) {
@@ -159,6 +140,36 @@ func TestPasteOnlyCopiesInk(t *testing.T) {
 	}
 	if _, col := dst.InkAt(10, 10); !col {
 		t.Error("colour ink not pasted")
+	}
+}
+
+// A tile that sticks out over an edge is cut there, pixel by pixel in the right place.
+func TestPasteIsCutAtTheEdges(t *testing.T) {
+	src := NewCanvas(7, 5, FontDefault, 14)
+	for i := range src.W * src.H {
+		if i%3 == 0 {
+			src.Set(i%src.W, i/src.W, []Ink{InkBlack, InkColour}[i%2])
+		}
+	}
+	for _, at := range [][2]int{{3, 4}, {-2, -3}, {8, 9}, {-7, 0}, {10, 0}, {0, 12}, {0, -5}, {-3, 2}} {
+		for name, paste := range map[string]func(*Canvas){
+			"Paste":       func(c *Canvas) { c.Paste(src, at[0], at[1]) },
+			"PasteOpaque": func(c *Canvas) { c.PasteOpaque(src, at[0], at[1]) },
+		} {
+			dst := NewCanvas(10, 12, FontDefault, 14)
+			paste(dst)
+			for y := range dst.H {
+				for x := range dst.W {
+					var black, colour bool
+					if sx, sy := x-at[0], y-at[1]; sx >= 0 && sy >= 0 && sx < src.W && sy < src.H {
+						black, colour = src.InkAt(sx, sy)
+					}
+					if b, c := dst.InkAt(x, y); b != black || c != colour {
+						t.Fatalf("%s at %v: pixel %d,%d is %v/%v, want %v/%v", name, at, x, y, b, c, black, colour)
+					}
+				}
+			}
+		}
 	}
 }
 

@@ -4,20 +4,11 @@ import (
 	"slices"
 	"testing"
 	"time"
-	_ "time/tzdata"
 
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
-
-func berlin(t *testing.T) *time.Location {
-	t.Helper()
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return loc
-}
 
 var (
 	testProjects = []project{{ID: "p1", Name: "Inbox"}, {ID: "p2", Name: "Work"}}
@@ -32,7 +23,7 @@ var (
 )
 
 func TestBuildRows(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	rows, err := buildRows(testProjects, testTasks, nil, true, now, "de")
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +41,7 @@ func TestBuildRows(t *testing.T) {
 }
 
 func TestDueLabel(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	day := func(d int) time.Time { return time.Date(2026, 10, 10+d, 0, 0, 0, 0, now.Location()) }
 	for _, c := range []struct {
 		offset int
@@ -64,7 +55,7 @@ func TestDueLabel(t *testing.T) {
 }
 
 func TestBuildRowsWithoutPriority(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	rows, err := buildRows(testProjects, testTasks, nil, false, now, "de")
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +68,7 @@ func TestBuildRowsWithoutPriority(t *testing.T) {
 }
 
 func TestBuildRowsFilter(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	rows, err := buildRows(testProjects, testTasks, []string{"Work"}, true, now, "de")
 	if err != nil {
 		t.Fatal(err)
@@ -98,5 +89,52 @@ func TestDrawRowsOneColumnWhenNarrowOrShort(t *testing.T) {
 	// the due label sits at the right edge of the tile, not of a half-width column
 	if _, col := modulestest.InkIn(c, 200, 0, 240, 30); !col {
 		t.Error("due label not at the right edge: still two columns")
+	}
+}
+
+// Todoist gives a due time with a fixed zone in UTC: half past midnight on the 11th in
+// Berlin is the evening of the 10th there.
+func TestDueTimeInUTCCountsInTheLocalZone(t *testing.T) {
+	loc := testkit.Berlin(t)
+	for s, want := range map[string]string{
+		"2026-10-10T22:30:00Z":        "2026-10-11",
+		"2026-10-10T22:30:00.000000Z": "2026-10-11",
+		"2026-10-10T21:30:00Z":        "2026-10-10",
+		"2026-10-10T23:30:00":         "2026-10-10", // floating: the user's own clock
+		"2026-10-10":                  "2026-10-10",
+	} {
+		d, err := parseDue(s, loc)
+		if err != nil || d.Format(time.DateOnly) != want || d.Location() != loc {
+			t.Errorf("%s is due on %v (%v), want %s", s, d, err, want)
+		}
+	}
+}
+
+// On a tile with room for one task, the task says more than "+ 2 more".
+func TestSmallTileShowsATask(t *testing.T) {
+	picture := func(name string) string {
+		c := render.NewCanvas(200, 48, render.FontDefault, 16)
+		drawRows(c, []row{{Name: name}, {Name: "Oma anrufen"}}, 16, "en")
+		return string(c.Black.Pix)
+	}
+	if picture("Milch") == picture("Brot") {
+		t.Error("the first task is not shown")
+	}
+}
+
+// In Chile the clocks skip midnight on Sunday, 6 September 2026.
+func TestDueOnADayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := parseDue("2026-09-06", loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for day, want := range map[int]string{1: "Sun", 5: "tomorrow", 6: "today", 7: "overdue"} {
+		if got := dueLabel(d, time.Date(2026, 9, day, 9, 0, 0, 0, loc), "en"); got != want {
+			t.Errorf("on the %d: %q, want %q", day, got, want)
+		}
 	}
 }

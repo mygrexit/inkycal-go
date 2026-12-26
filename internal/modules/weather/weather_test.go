@@ -1,10 +1,7 @@
 package weather
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -15,6 +12,7 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func TestNewValidation(t *testing.T) {
@@ -35,17 +33,16 @@ func TestNewValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	mod := m.(*Module)
-	want := settings{Fahrenheit: true, Hour12: true, Lang: "en"}
+	want := settings{Units: forecast.Units{Fahrenheit: true, Hour12: true}, Lang: "en"}
 	if mod.set != want {
 		t.Errorf("settings = %+v, want %+v", mod.set, want)
 	}
 }
 
 func TestGenerate(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
-	list := fmt.Sprintf(`{"list":[{"dt":%d,"main":{"temp":3.0},"weather":[{"icon":"03d"}],"wind":{"speed":2}},{"dt":%d,"main":{"temp":4.3},"weather":[{"icon":"10d"}],"wind":{"speed":12}}]}`,
-		now.Add(3*time.Hour).Unix(), now.Add(6*time.Hour).Unix())
+	list := `{"list":[` + point(now.Add(3*time.Hour), 3.0, "03d", 2) + `,` + point(now.Add(6*time.Hour), 4.3, "10d", 12) + `]}`
 	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("04d", "7.9", now.Add(2*time.Hour), now.Add(12*time.Hour)), list)
 
 	common := modulestest.Common(t, `{"size":[984,290],"padding_x":40,"padding_y":20,"fontsize":20,"language":"de"}`)
@@ -55,7 +52,7 @@ func TestGenerate(t *testing.T) {
 	}
 	env := &modules.Env{Now: now, Loc: loc, Fetch: fc}
 
-	c, err := m.Generate(context.Background(), env)
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +76,7 @@ func TestGenerate(t *testing.T) {
 
 // Narrow or short bands scale the whole layout instead of overlapping or being rejected.
 func TestDrawDayFitsOtherShapes(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	v := buildDay(settings{Lang: "de"}, forecast.Current{Icon: "04d", Temp: 8, Sunrise: now, Sunset: now}, nil, now)
 
@@ -98,23 +95,37 @@ func TestDrawDayFitsOtherShapes(t *testing.T) {
 	}
 }
 
+// "10:02 pm" is the widest sun time; the "pm" must not run off the tile in any font.
+func TestSunTimesWith12HourClockFit(t *testing.T) {
+	now := time.Date(2026, 6, 21, 8, 0, 0, 0, testkit.Berlin(t))
+	cur := forecast.Current{Icon: "01d", Temp: 20, Sunrise: now.Add(-3 * time.Hour), Sunset: now.Add(14*time.Hour + 2*time.Minute)}
+	v := buildDay(settings{Units: forecast.Units{Hour12: true}, Lang: "en"}, cur, nil, now)
+	for _, font := range []string{"sans", "serif", "mono"} {
+		c := render.NewThemedCanvas(904, 250, render.FontDefault, 14, &render.Theme{Fonts: render.Pair(font)})
+		drawDay(c, v, "en")
+		if cut, _ := modulestest.InkIn(c, c.W-1, 0, c.W, 125); cut {
+			t.Errorf("%s: %q is cut off at the right edge", font, v.Sunset)
+		}
+	}
+}
+
 // Without an API key a new tile gets Open-Meteo and draws its band.
 func TestGenerateWithOpenMeteo(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	body := forecasttest.OpenMeteo(now.Truncate(time.Hour), 12)
 	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/forecast" {
 			t.Errorf("path %s", r.URL.Path)
 		}
-		io.WriteString(w, body)
+		testkit.Reply(w, body)
 	}))
 	common := modulestest.Common(t, `{"size":[984,290],"padding_x":40,"padding_y":20,"fontsize":20,"language":"de"}`)
 	m, err := Def.New(common, json.RawMessage(`{"latitude":52.52,"longitude":13.41,"location":"Berlin"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
+	c, err := m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
 	if err != nil {
 		t.Fatal(err)
 	}

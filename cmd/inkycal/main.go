@@ -110,18 +110,15 @@ func runMode(mode, settingsPath, out, stateDir, pisugarAddr string) error {
 	for _, w := range s.Warnings {
 		slog.Warn("settings.json", "problem", w)
 	}
-	size, ok := epd.Models[s.Model]
+	panel, ok := epd.Find(s.Model)
 	if !ok {
 		return fmt.Errorf("display model %q not supported", s.Model)
 	}
 	var display epd.Display
 	if mode == "dry-run" {
-		display = epd.NewPNG(out, size[0], size[1])
-	} else {
-		epd.SettingsPath = path // panel-specific keys such as the IT8951 "vcom"
-		if display, err = epd.Open(s.Model); err != nil {
-			return err
-		}
+		display = epd.NewPNG(out, panel.W, panel.H)
+	} else if display, err = epd.Open(s.Model, string(s.VCOM)); err != nil {
+		return err
 	}
 	o := &app.Options{
 		Settings: s,
@@ -132,6 +129,7 @@ func runMode(mode, settingsPath, out, stateDir, pisugarAddr string) error {
 		Loc:      time.Local,
 		Now:      time.Now,
 		Registry: app.Registry,
+		Redraw:   mode == "dry-run",
 	}
 	if mode == "clear" {
 		return app.Calibrate(o)

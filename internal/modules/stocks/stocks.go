@@ -25,7 +25,7 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if len(rc.Tickers) == 0 {
 		return nil, modules.Missing("tickers")
 	}
-	return &Module{common: c, tickers: []string(rc.Tickers)}, nil
+	return &Module{common: c, tickers: rc.Tickers}, nil
 })
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {

@@ -1,0 +1,89 @@
+# show
+open
+rst 01
+wait 200ms
+rst 00
+wait 10ms
+rst 01
+wait 200ms
+cmd 01
+data 3700
+cmd 00
+data cf08
+cmd 30
+data 3a
+cmd 82
+data 28
+cmd 06
+data c7cc15
+cmd 50
+data 77
+cmd 60
+data 22
+cmd 65
+data 00
+cmd 61
+data 025801c0
+cmd e5
+data 0303
+cmd 10
+data 134400 sha256:91a0971d59c00723
+cmd 04
+cmd 12
+wait 200ms
+cmd 02
+wait 100ms
+cmd 07
+data a5
+close
+# clear
+open
+rst 01
+wait 200ms
+rst 00
+wait 10ms
+rst 01
+wait 200ms
+cmd 01
+data 3700
+cmd 00
+data cf08
+cmd 30
+data 3a
+cmd 82
+data 28
+cmd 06
+data c7cc15
+cmd 50
+data 77
+cmd 60
+data 22
+cmd 65
+data 00
+cmd 61
+data 025801c0
+cmd e5
+data 0303
+cmd 10
+data 134400 sha256:ac8f5613c4b176d3
+cmd 04
+cmd 12
+wait 200ms
+cmd 10
+data 134400 sha256:feced4280cc38dc6
+cmd 04
+wait 100ms
+cmd 12
+wait 200ms
+cmd 10
+data 134400 sha256:06a83437c3df634e
+cmd 04
+wait 100ms
+cmd 12
+wait 200ms
+cmd 02
+wait 100ms
+cmd 07
+data a5
+close
+# wrong frame

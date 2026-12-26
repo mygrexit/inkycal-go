@@ -2,31 +2,21 @@ package epd
 
 import "time"
 
-func init() {
-	Models["epd_13_in_3"] = [2]int{w13in3, h13in3}
-	Models["epd_13_in_3_colour"] = [2]int{w13in3, h13in3}
-}
-
-const (
-	w13in3, h13in3 = 960, 680
-	plane13in3     = w13in3 / 8 * h13in3
-)
-
-// NewEPD13in3 drives the Waveshare 13.3" black/white panel (K, Python: epd_13_in_3);
+// newEPD13in3 drives the Waveshare 13.3" black/white panel (K, Python: epd_13_in_3);
 // sleep is time.Sleep in production. Both 13.3" panels use the standard HAT;
 // upstream toggles CS_PIN around every byte, which its epdconfig ignores (the
 // kernel drives CE0), so only DC and the SPI bytes matter.
-func NewEPD13in3(bus Bus, sleep func(time.Duration)) Display {
-	return newEPD13in3(bus, sleep, false)
+func newEPD13in3(bus Bus, sleep func(time.Duration)) Display {
+	return panel13in3(bus, sleep, false)
 }
 
-// NewEPD13in3b drives the black/white/red panel (B, Python: epd_13_in_3_colour).
-func NewEPD13in3b(bus Bus, sleep func(time.Duration)) Display {
-	return newEPD13in3(bus, sleep, true)
+// newEPD13in3Colour drives the black/white/red panel (B, Python: epd_13_in_3_colour).
+func newEPD13in3Colour(bus Bus, sleep func(time.Duration)) Display {
+	return panel13in3(bus, sleep, true)
 }
 
-func newEPD13in3(bus Bus, sleep func(time.Duration), colour bool) *panel {
-	e := newPanel(bus, sleep, w13in3, h13in3)
+func panel13in3(bus Bus, sleep func(time.Duration), colour bool) *panel {
+	e := newPanel(bus, sleep, 960, 680)
 	e.colour, e.resetHigh, e.resetLow, e.sleepWait = colour, 20*time.Millisecond, 2*time.Millisecond, 2*time.Second
 	// upstream ReadBusy: BUSY high = busy, polled every 20 ms, then 20 ms
 	e.busyLevel, e.pollStep, e.busyTail = 1, 20*time.Millisecond, 20*time.Millisecond

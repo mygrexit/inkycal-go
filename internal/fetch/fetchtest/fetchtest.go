@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/testkit"
 )
 
 // Rewrite sends every request (api.openweathermap.org, api.todoist.com, …) to Target,
@@ -21,6 +23,19 @@ func (t Rewrite) RoundTrip(r *http.Request) (*http.Response, error) {
 	r2.URL.Host = t.Target.Host
 	r2.Host = t.Target.Host
 	return http.DefaultTransport.RoundTrip(r2)
+}
+
+// Answers sends one body after the other, each once, and then says that the service is down.
+func Answers(bodies ...string) http.HandlerFunc {
+	var next atomic.Int32
+	return func(w http.ResponseWriter, _ *http.Request) {
+		i := int(next.Add(1)) - 1
+		if i >= len(bodies) {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		testkit.Reply(w, bodies[i])
+	}
 }
 
 // Client is a fetch.Client whose requests all go to a test server serving h: one

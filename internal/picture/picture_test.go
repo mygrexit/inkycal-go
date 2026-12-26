@@ -2,16 +2,17 @@ package picture
 
 import (
 	"bytes"
-	"context"
 	"image"
 	"image/color"
 	"image/png"
-	"net/http"
-	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 
-	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func solid(w, h int, c color.Color) *image.RGBA {
@@ -25,8 +26,8 @@ func solid(w, h int, c color.Color) *image.RGBA {
 }
 
 func count(c *render.Canvas) (black, colour int) {
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			b, col := c.InkAt(x, y)
 			if b {
 				black++
@@ -36,7 +37,7 @@ func count(c *render.Canvas) (black, colour int) {
 			}
 		}
 	}
-	return
+	return black, colour
 }
 
 func TestDrawMapsToPalette(t *testing.T) {
@@ -88,19 +89,43 @@ func TestFitKeepsAspect(t *testing.T) {
 	}
 }
 
-func TestAutoflipAndRotate(t *testing.T) {
+func TestNeedsFlip(t *testing.T) {
+	for _, tc := range []struct {
+		w, h        int
+		orientation string
+		want        bool
+	}{
+		{10, 20, "horizontal", true}, {20, 10, "horizontal", false},
+		{10, 20, "vertical", false}, {20, 10, "vertical", true},
+		{10, 10, "horizontal", false}, {10, 10, "vertical", false}, {10, 20, "", false},
+	} {
+		if got := NeedsFlip(tc.w, tc.h, tc.orientation); got != tc.want {
+			t.Errorf("%dx%d towards %q: %v, want %v", tc.w, tc.h, tc.orientation, got, tc.want)
+		}
+	}
+}
+
+func TestRotate90(t *testing.T) {
 	tall := solid(10, 20, color.Black)
 	tall.Set(0, 0, color.White) // top-left marker
-	if b := Autoflip(tall, "horizontal").Bounds(); b.Dx() != 20 || b.Dy() != 10 {
-		t.Errorf("horizontal: %v", b)
-	}
-	if b := Autoflip(tall, "vertical").Bounds(); b.Dx() != 10 {
-		t.Errorf("vertical must keep a portrait image: %v", b)
-	}
 	r := Rotate90(tall)
+	if b := r.Bounds(); b.Dx() != 20 || b.Dy() != 10 {
+		t.Errorf("a 10x20 image turned is %v", b)
+	}
 	// Counter-clockwise: top-left goes to bottom-left.
 	if r.At(0, 9) != (color.RGBA{255, 255, 255, 255}) {
 		t.Errorf("marker not at bottom-left after rotation")
+	}
+}
+
+func TestParsePalette(t *testing.T) {
+	for in, want := range map[string]Palette{"": BW, "bw": BW, "16gray": BW, " BWR ": BWR, "bwy": BWY} {
+		if got, err := ParsePalette(in); err != nil || got != want {
+			t.Errorf("%q: %q, %v, want %q", in, got, err, want)
+		}
+	}
+	if _, err := ParsePalette("Rainbow"); err == nil || err.Error() != `palette "rainbow": want bw, bwr, bwy or 16gray` {
+		t.Errorf("unknown palette: %v", err)
 	}
 }
 
@@ -114,21 +139,43 @@ func TestFlattenMakesTransparencyWhite(t *testing.T) {
 }
 
 func TestLoadFromURLAndFile(t *testing.T) {
-	var buf bytes.Buffer
-	png.Encode(&buf, solid(3, 2, color.Black))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(buf.Bytes()) }))
-	defer srv.Close()
-	img, _, err := Load(context.Background(), fetch.New(""), srv.URL+"/x.png")
-	if err != nil || img.Bounds().Dx() != 3 {
-		t.Fatalf("url: %v %v", img, err)
+	var buf strings.Builder
+	if err := png.Encode(&buf, solid(3, 2, color.Black)); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, err := Load(context.Background(), fetch.New(""), "/does/not/exist.png"); err == nil {
+	fc := fetchtest.Client(t, testkit.Answer(buf.String()))
+	file := filepath.Join(t.TempDir(), "x.png")
+	testkit.WriteFile(t, file, buf.String())
+	for _, src := range []string{"http://example.org/x.png", "Https://example.org/x.png", file} {
+		img, _, err := Load(t.Context(), fc, src)
+		if err != nil || img.Bounds().Dx() != 3 {
+			t.Fatalf("%s: %v %v", src, img, err)
+		}
+	}
+	if _, _, err := Load(t.Context(), fc, "/does/not/exist.png"); err == nil {
 		t.Error("missing file must fail")
 	}
 	if _, err := Decode([]byte("nope")); err == nil {
 		t.Error("garbage must fail")
 	}
-	if _, err := ParsePalette("rainbow"); err == nil {
-		t.Error("unknown palette must fail")
+}
+
+// The login page of a public Wi-Fi must not take the place of the last good copy, which
+// is shown when the next update finds the service down.
+func TestLoginPageDoesNotReplaceThePicture(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, solid(4, 2, color.Black)); err != nil {
+		t.Fatal(err)
+	}
+	fc := fetchtest.Client(t, fetchtest.Answers(buf.String(), "<html>Please log in</html>"))
+	load := func() (image.Image, bool, error) { return Load(t.Context(), fc, "https://example.com/a.png") }
+	if img, stale, err := load(); err != nil || stale || img.Bounds().Dx() != 4 {
+		t.Fatalf("%v, stale %v, %v", img, stale, err)
+	}
+	if _, _, err := load(); problem.Classify(err) != problem.BadResponse {
+		t.Errorf("login page: %v", err)
+	}
+	if img, stale, err := load(); err != nil || !stale || img.Bounds().Dx() != 4 {
+		t.Errorf("service down: stale %v, %v; want the last good copy", stale, err)
 	}
 }

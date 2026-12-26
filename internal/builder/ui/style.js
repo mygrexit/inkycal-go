@@ -46,8 +46,14 @@ export function effective(page, tile) {
   return out;
 }
 
-export function matchPreset(colors) {
-  const hit = PRESETS.find(p => Object.keys(DEFAULT_COLORS).every(k => (colors[k] || DEFAULT_COLORS[k]) === p.colors[k]));
+// matchPreset names the preset a panel shows these colours as; a b/w panel prints
+// "colour" black.
+export function matchPreset(colors, panelInks) {
+  const ink = k => {
+    const v = colors[k] || DEFAULT_COLORS[k];
+    return panelInks === "bw" && v === "colour" ? "black" : v;
+  };
+  const hit = presetsFor(panelInks).find(p => Object.keys(DEFAULT_COLORS).every(k => ink(k) === p.colors[k]));
   return hit ? hit.id : "custom";
 }
 

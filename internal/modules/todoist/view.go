@@ -1,10 +1,10 @@
 package todoist
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -22,27 +22,23 @@ type row struct {
 	High   bool   // highest priority: red checkbox
 }
 
-// parseDue reads the date part of a Todoist due value ("2026-10-10", "2026-10-10T15:00:00Z", ...).
+// parseDue is the day of a Todoist due value in loc: a date ("2026-10-10"), a time on the
+// user's own clock ("2026-10-10T15:00:00") or one in UTC ("2026-10-10T13:00:00Z").
 func parseDue(s string, loc *time.Location) (time.Time, error) {
-	if len(s) < 10 {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return timefmt.Day(t.In(loc), 0), nil
+	}
+	if len(s) < len(time.DateOnly) {
 		return time.Time{}, fmt.Errorf("due date %q too short", s)
 	}
-	return time.ParseInLocation("2006-01-02", s[:10], loc)
-}
-
-func midnight(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	t, err := time.ParseInLocation(time.DateTime, s[:len(time.DateOnly)]+" 12:00:00", loc) // noon, as midnight can be missing
+	return timefmt.Day(t, 0), err
 }
 
 // dueLabel words a due date the way one would say it: overdue, today, tomorrow,
 // the weekday within the coming week, else the date.
 func dueLabel(due, now time.Time, lang string) string {
-	days := int(midnight(due).Sub(midnight(now)).Hours()/24 + 0.5)
-	if midnight(due).Before(midnight(now)) {
-		days = -1
-	}
-	switch {
+	switch days := modules.DayNumber(due) - modules.DayNumber(now); {
 	case days < 0:
 		return i18n.T(lang, "due.overdue")
 	case days == 0:
@@ -55,8 +51,9 @@ func dueLabel(due, now time.Time, lang string) string {
 	return timefmt.Format(due, "D. MMM", lang)
 }
 
-// buildRows keeps the tasks of the selected projects and sorts them by urgency:
-// overdue, today, upcoming, undated; equal dates by priority (4 = highest).
+// buildRows keeps the tasks of the selected projects (all tasks if no project is known)
+// and sorts them by urgency: overdue, today, upcoming, undated; equal dates by priority
+// (4 = highest).
 func buildRows(projects []project, tasks []task, filter []string, showPriority bool, now time.Time, lang string) ([]row, error) {
 	keep := make(map[string]bool, len(projects))
 	for _, p := range projects {
@@ -67,16 +64,15 @@ func buildRows(projects []project, tasks []task, filter []string, showPriority b
 	if len(filter) > 0 && len(keep) == 0 {
 		return nil, modules.Bad("no project matches project_filter %q", strings.Join(filter, ","))
 	}
-	today := midnight(now)
+	today := timefmt.Day(now, 0)
 	type item struct {
 		row
-		due      time.Time
-		hasDue   bool
+		due      time.Time // zero without due date
 		priority int
 	}
 	var items []item
 	for _, t := range tasks {
-		if !keep[t.ProjectID] {
+		if len(keep) > 0 && !keep[t.ProjectID] {
 			continue
 		}
 		it := item{row: row{Name: t.Content, High: showPriority && t.Priority == 4}, priority: t.Priority}
@@ -86,21 +82,17 @@ func buildRows(projects []project, tasks []task, filter []string, showPriority b
 				slog.Warn("todoist: skipping task with unparsable due date", "task", t.Content, "due", t.Due.Date)
 				continue
 			}
-			it.due, it.hasDue = d, true
+			it.due = d
 			it.Due = dueLabel(d, now, lang)
 			it.Urgent = !d.After(today)
 		}
 		items = append(items, it)
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if a.hasDue != b.hasDue {
-			return a.hasDue
+	slices.SortStableFunc(items, func(a, b item) int {
+		if a.due.IsZero() != b.due.IsZero() {
+			return b.due.Compare(a.due) // the zero time is the earliest, but undated tasks go last
 		}
-		if !a.due.Equal(b.due) {
-			return a.due.Before(b.due)
-		}
-		return a.priority > b.priority
+		return cmp.Or(a.due.Compare(b.due), cmp.Compare(b.priority, a.priority))
 	})
 	rows := make([]row, len(items))
 	for i, it := range items {
@@ -133,7 +125,8 @@ func drawRows(c *render.Canvas, rows []row, body int, lang string) {
 	capacity := cols * perCol
 	shown := rows
 	if len(rows) > capacity {
-		shown = rows[:capacity-1]
+		// Keep a line for "+ n more", unless that would leave no task at all.
+		shown = rows[:max(1, capacity-1)]
 	}
 	for i, r := range shown {
 		x := (i / perCol) * (colW + colGap)
@@ -158,7 +151,7 @@ func drawRows(c *render.Canvas, rows []row, body int, lang string) {
 		}
 		c.Text(xt, baseline, c.Fit(r.Name, name, x+colW-dueW-xt), name, render.InkBlack)
 	}
-	if rest := len(rows) - len(shown); rest > 0 {
+	if rest := len(rows) - len(shown); rest > 0 && len(shown) < capacity {
 		i := len(shown)
 		x := (i / perCol) * (colW + colGap)
 		baseline := (i%perCol)*rowH + (rowH+capH)/2

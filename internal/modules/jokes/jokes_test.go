@@ -1,55 +1,18 @@
 package jokes
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
-
-// savePreview writes c as PNG (black, red, white) into $INKYCAL_PREVIEW_DIR.
-func savePreview(t *testing.T, name string, c *render.Canvas) {
-	t.Helper()
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		return
-	}
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			b, col := c.InkAt(x, y)
-			switch {
-			case b:
-				img.Set(x, y, color.Black)
-			case col:
-				img.Set(x, y, color.RGBA{R: 230, A: 255})
-			default:
-				img.Set(x, y, color.White)
-			}
-		}
-	}
-	f, err := os.Create(filepath.Join(dir, name+".png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestSplit(t *testing.T) {
 	cases := []struct{ in, setup, punch string }{
@@ -84,11 +47,8 @@ func TestDrawFitsAndShrinks(t *testing.T) {
 	for _, size := range [][2]int{{904, 140}, {904, 600}, {300, 60}} {
 		c := render.NewCanvas(size[0], size[1], render.FontRegular, 20)
 		draw(c, "What do you call a fish wearing a bowtie?", "Sofishticated.", 20)
-		if b, _ := modulestest.InkIn(c, 0, 0, c.W, c.H); !b {
-			t.Errorf("%v: no text", size)
-		}
-		if _, col := modulestest.InkIn(c, 0, 0, c.W, c.H); !col {
-			t.Errorf("%v: punchline dash missing", size)
+		if black, colour := modulestest.InkIn(c, 0, 0, c.W, c.H); !black || !colour {
+			t.Errorf("%v: text drawn: %v, punchline dash drawn: %v", size, black, colour)
 		}
 		// nothing in the outermost rows: the block is not clipped
 		if b, _ := modulestest.InkIn(c, 0, 0, c.W, 1); b {
@@ -107,19 +67,17 @@ func TestDrawFitsAndShrinks(t *testing.T) {
 
 func TestGenerate(t *testing.T) {
 	var gotAccept string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAccept = r.Header.Get("Accept")
-		fmt.Fprint(w, `{"id":"R7UfaahVfFd","joke":"My dog used to chase people on a bike a lot. It got so bad I had to take his bike away.","status":200}`)
+		testkit.Reply(w, `{"id":"R7UfaahVfFd","joke":"My dog used to chase people on a bike a lot. It got so bad I had to take his bike away.","status":200}`)
 	}))
-	defer srv.Close()
 	common := modulestest.Common(t, `{"size":[924,180],"padding_x":10,"padding_y":20,"fontsize":20,"language":"en"}`)
 	m, err := Def.New(common, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.(*Module).url = srv.URL
-	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")}
-	c, err := m.Generate(context.Background(), env)
+	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fc}
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,22 +93,19 @@ func TestGenerate(t *testing.T) {
 }
 
 func TestGenerateEmptyJoke(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"status":200}`)
-	}))
-	defer srv.Close()
+	fc := fetchtest.Client(t, testkit.Answer(`{"status":200}`))
 	common := modulestest.Common(t, `{"size":[480,160],"padding_x":10,"padding_y":10,"fontsize":14}`)
-	m, _ := Def.New(common, nil)
-	m.(*Module).url = srv.URL
-	if _, err := m.Generate(context.Background(), &modules.Env{Fetch: fetch.New("")}); err == nil {
+	m, err := Def.New(common, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Generate(t.Context(), &modules.Env{Fetch: fc}); err == nil {
 		t.Error("empty joke accepted")
 	}
 }
 
-func TestPreview(t *testing.T) {
-	if os.Getenv("INKYCAL_PREVIEW_DIR") == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
 	samples := []struct{ name, joke string }{
 		{"qa", "What do you call a fish wearing a bowtie? Sofishticated."},
 		{"plain", "I'm reading a book about anti-gravity. It's impossible to put down."},
@@ -161,7 +116,7 @@ func TestPreview(t *testing.T) {
 			c := render.NewCanvas(size[0], size[1], render.FontRegular, 22)
 			setup, punch := split(s.joke)
 			draw(c, setup, punch, 22)
-			savePreview(t, fmt.Sprintf("jokes-%s-%dx%d", s.name, size[0], size[1]), c)
+			picture(fmt.Sprintf("%s-%dx%d", s.name, size[0], size[1]), c)
 		}
 	}
 }

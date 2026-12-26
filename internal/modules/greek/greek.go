@@ -31,13 +31,11 @@ type word struct {
 	Pic string `json:"pic"` // emoji, digits or ""
 }
 
+// loadWords reads the embedded list; TestWordList checks what is in it.
 func loadWords() ([]word, error) {
 	var ws []word
 	if err := json.Unmarshal(wordsJSON, &ws); err != nil {
 		return nil, fmt.Errorf("word list: %w", err)
-	}
-	if len(ws) == 0 {
-		return nil, fmt.Errorf("word list is empty")
 	}
 	return ws, nil
 }
@@ -58,8 +56,7 @@ var Def = modules.Define(Meta, func(c config.Common, _ struct{}) (modules.Module
 
 // pick returns the word of now's calendar day; consecutive days walk through the list.
 func pick(ws []word, now time.Time) word {
-	day := modules.DayNumber(now)
-	return ws[int(day%int64(len(ws)))]
+	return ws[modules.DayNumber(now)%int64(len(ws))]
 }
 
 // splitArticle separates the definite article (ο, η, το) from the word.
@@ -128,7 +125,7 @@ func hasPic(wd word) bool {
 }
 
 func isDigits(s string) bool {
-	return s != "" && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsDigit(r) }) < 0
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsDigit(r) })
 }
 
 // plan lays the word out as a row (pictogram, word over transliteration, translation on

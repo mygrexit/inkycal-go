@@ -6,18 +6,13 @@ import "time"
 // (upstream epd_7_in_5 and epd_7_in_5_colour, 640x384) and the 5.83" V1
 // (epd5in83.go), whose upstream drivers differ only in size and one flash-mode byte.
 
-func init() {
-	Models["epd_7_in_5"] = [2]int{640, 384}
-	Models["epd_7_in_5_colour"] = [2]int{640, 384}
-}
-
-// NewEPD7in5 creates the epd_7_in_5 driver; sleep is time.Sleep in production.
-func NewEPD7in5(bus Bus, sleep func(time.Duration)) Display {
+// newEPD7in5 creates the epd_7_in_5 driver; sleep is time.Sleep in production.
+func newEPD7in5(bus Bus, sleep func(time.Duration)) Display {
 	return newUC8159(bus, sleep, 640, 384, false, nil)
 }
 
-// NewEPD7in5Colour creates the epd_7_in_5_colour driver.
-func NewEPD7in5Colour(bus Bus, sleep func(time.Duration)) Display {
+// newEPD7in5Colour creates the epd_7_in_5_colour driver.
+func newEPD7in5Colour(bus Bus, sleep func(time.Duration)) Display {
 	return newUC8159(bus, sleep, 640, 384, true, []byte{0x03})
 }
 
@@ -96,7 +91,7 @@ func pixels4bpp(black, red []byte) []byte {
 		if red != nil {
 			r = red[i]
 		}
-		for j := 0; j < 8; j++ {
+		for j := range 8 {
 			bit := byte(0x80 >> j)
 			px := byte(0x03)
 			switch {

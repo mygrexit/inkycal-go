@@ -1,25 +1,22 @@
 package stocks
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"reflect"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func TestNewTickers(t *testing.T) {
@@ -32,7 +29,7 @@ func TestNewTickers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		if got := m.(*Module).tickers; !reflect.DeepEqual(got, want) {
+		if got := m.(*Module).tickers; !slices.Equal(got, want) {
 			t.Errorf("%s: got %q want %q", raw, got, want)
 		}
 	}
@@ -120,27 +117,37 @@ func TestMakeRowRedOnlyForNegativeDay(t *testing.T) {
 const aaplJSON = `{"chart":{"result":[{"meta":{"currency":"USD","symbol":"AAPL","instrumentType":"EQUITY","regularMarketPrice":341.5,"shortName":"Apple Inc.","longName":"Apple Inc.","priceHint":2},
 "timestamp":[1,2,3,4],"indicators":{"quote":[{"close":[330.0,null,336.64,340.97]}]}}],"error":null}}`
 
+// chart decodes an answer of the chart endpoint.
+func chart(t *testing.T, body string) chartResponse {
+	t.Helper()
+	var r chartResponse
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
 func TestParseChart(t *testing.T) {
-	q, err := parseChart("AAPL", []byte(aaplJSON))
+	q, err := parseChart("AAPL", chart(t, aaplJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if q.Name != "Apple Inc." || q.Currency != "USD" || q.Precision != 2 || q.Index {
 		t.Errorf("meta %+v", q)
 	}
-	if !reflect.DeepEqual(q.Closes, []float64{330, 336.64, 341.5}) {
+	if !slices.Equal(q.Closes, []float64{330, 336.64, 341.5}) {
 		t.Errorf("closes %v (null skipped, live price last)", q.Closes)
 	}
 	if q.Previous() != 336.64 {
 		t.Errorf("previous %v", q.Previous())
 	}
-	if _, err := parseChart("X", []byte(`{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found"}}}`)); err == nil || !strings.Contains(err.Error(), "Not Found") {
+	if _, err := parseChart("X", chart(t, `{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found"}}}`)); err == nil || !strings.Contains(err.Error(), "Not Found") {
 		t.Errorf("error not passed on: %v", err)
 	}
-	if _, err := parseChart("X", []byte(`{"chart":{"result":[{"meta":{},"indicators":{"quote":[{"close":[null]}]}}]}}`)); err == nil {
+	if _, err := parseChart("X", chart(t, `{"chart":{"result":[{"meta":{},"indicators":{"quote":[{"close":[null]}]}}]}}`)); err == nil {
 		t.Error("expected no-prices error")
 	}
-	noName, err := parseChart("EURUSD=X", []byte(`{"chart":{"result":[{"meta":{"currency":"USD","priceHint":4},"indicators":{"quote":[{"close":[1.1,1.2]}]}}]}}`))
+	noName, err := parseChart("EURUSD=X", chart(t, `{"chart":{"result":[{"meta":{"currency":"USD","priceHint":4},"indicators":{"quote":[{"close":[1.1,1.2]}]}}]}}`))
 	if err != nil || noName.Name != "EURUSD=X" || noName.Precision != 4 {
 		t.Errorf("fallbacks: %+v %v", noName, err)
 	}
@@ -149,7 +156,7 @@ func TestParseChart(t *testing.T) {
 func TestSparkPoints(t *testing.T) {
 	pts := sparkPoints([]float64{1, 3, 2}, 100, 20)
 	want := [][2]int{{0, 20}, {50, 0}, {100, 10}}
-	if !reflect.DeepEqual(pts, want) {
+	if !slices.Equal(pts, want) {
 		t.Errorf("got %v want %v", pts, want)
 	}
 	flat := sparkPoints([]float64{5, 5}, 10, 20)
@@ -176,6 +183,25 @@ func TestColumnsDegrade(t *testing.T) {
 	}
 }
 
+// At the smallest tile width a long symbol with a high price leaves no room for the
+// change; the two must not be set over each other.
+func TestPriceStaysClearOfItsSymbol(t *testing.T) {
+	st := render.Style{Font: render.FontDefault, Size: 12}
+	c := render.NewCanvas(Meta.MinW, 40, render.FontDefault, 12)
+	for _, tc := range []struct {
+		symbol, price string
+		change        bool // still shown
+	}{{"BTC-EUR", "€98,123.45", false}, {"AAPL", "$340.97", true}} {
+		l := columns(c, []row{{Symbol: tc.symbol, Price: tc.price, Change: "+1.29%"}}, c.W, 12, st, st, st)
+		if symR, priceL := c.Advance(tc.symbol, st), l.priceR-c.Advance(tc.price, st); priceL <= symR {
+			t.Errorf("%s ends at %d, its price starts at %d", tc.symbol, symR, priceL)
+		}
+		if shown := l.changeR > 0; shown != tc.change {
+			t.Errorf("%s: change shown: %v", tc.symbol, shown)
+		}
+	}
+}
+
 func TestDrawRowsOverflowAndRed(t *testing.T) {
 	rows := sampleRows("en")
 	c := render.NewCanvas(904, 140, render.FontDefault, 22)
@@ -192,33 +218,32 @@ func TestDrawRowsOverflowAndRed(t *testing.T) {
 	}
 }
 
-// chartServer answers like Yahoo's chart endpoint for a few symbols.
-func chartServer(t *testing.T) *httptest.Server {
+// chartClient asks a server that answers like Yahoo's chart endpoint for a few symbols.
+func chartClient(t *testing.T) *fetch.Client {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sym := strings.TrimPrefix(r.URL.Path, "/")
+	return fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("range") != "1mo" {
 			http.Error(w, "range", http.StatusBadRequest)
 			return
 		}
+		sym := path.Base(r.URL.Path)
 		q, ok := sampleQuotes[sym]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}`)
+			testkit.Reply(w, `{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}`)
 			return
 		}
-		closes, _ := json.Marshal(q.Closes)
+		closes, err := json.Marshal(q.Closes)
+		if err != nil {
+			t.Error(err)
+		}
 		typ := "EQUITY"
 		if q.Index {
 			typ = "INDEX"
 		}
-		fmt.Fprintf(w, `{"chart":{"result":[{"meta":{"currency":%q,"symbol":%q,"instrumentType":%q,"shortName":%q,"priceHint":%d},"indicators":{"quote":[{"close":%s}]}}],"error":null}}`,
-			q.Currency, sym, typ, q.Name, q.Precision, closes)
+		testkit.Reply(w, fmt.Sprintf(`{"chart":{"result":[{"meta":{"currency":%q,"symbol":%q,"instrumentType":%q,"shortName":%q,"priceHint":%d},"indicators":{"quote":[{"close":%s}]}}],"error":null}}`,
+			q.Currency, sym, typ, q.Name, q.Precision, closes))
 	}))
-	old := yahooBaseURL
-	yahooBaseURL = srv.URL + "/"
-	t.Cleanup(func() { yahooBaseURL = old; srv.Close() })
-	return srv
 }
 
 func series(start float64, steps ...float64) []float64 {
@@ -248,14 +273,14 @@ func sampleRows(lang string) []row {
 }
 
 func TestGenerate(t *testing.T) {
-	chartServer(t)
+	fc := chartClient(t)
 	c := modulestest.Common(t, `{"size":[944,180],"padding_x":20,"padding_y":20,"fontsize":22,"language":"de"}`)
 	m, err := Def.New(c, json.RawMessage(`{"tickers":"AAPL, TSLA, NOPE"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")}
-	canvas, err := m.Generate(context.Background(), env)
+	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fc}
+	canvas, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,67 +295,39 @@ func TestGenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := all.Generate(context.Background(), env); err == nil || !strings.Contains(err.Error(), "Not Found") {
+	if _, err := all.Generate(t.Context(), env); err == nil || !strings.Contains(err.Error(), "Not Found") {
 		t.Errorf("all tickers failing should be an error, got %v", err)
 	}
 }
 
-// TestPreview writes PNGs for a visual check when INKYCAL_PREVIEW_DIR is set.
-func TestPreview(t *testing.T) {
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
-	chartServer(t)
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
+	fc := chartClient(t)
 	for _, p := range []struct {
-		file, lang, tickers string
+		name, lang, tickers string
 		w, h                int
 	}{
-		{"stocks-904x140.png", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD", 904, 140},
-		{"stocks-904x600.png", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD, NOPE", 904, 600},
-		{"stocks-904x140-en.png", "en", "AAPL, TSLA, ^GDAXI", 904, 140},
-		{"stocks-400x200.png", "en", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X", 400, 200},
+		{"904x140", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD", 904, 140},
+		{"904x600", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD, NOPE", 904, 600},
+		{"904x140-en", "en", "AAPL, TSLA, ^GDAXI", 904, 140},
+		{"400x200", "en", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X", 400, 200},
 	} {
 		c := modulestest.Common(t, fmt.Sprintf(`{"size":[%d,%d],"fontsize":22,"language":%q}`, p.w, p.h, p.lang))
 		m, err := Def.New(c, json.RawMessage(fmt.Sprintf(`{"tickers":%q}`, p.tickers)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		canvas, err := m.Generate(context.Background(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")})
+		canvas, err := m.Generate(t.Context(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fc})
 		if err != nil {
 			t.Fatal(err)
 		}
-		writePNG(t, filepath.Join(dir, p.file), canvas)
-	}
-}
-
-func writePNG(t *testing.T, path string, c *render.Canvas) {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			col := color.RGBA{255, 255, 255, 255}
-			if b, r := c.InkAt(x, y); r {
-				col = color.RGBA{220, 0, 0, 255}
-			} else if b {
-				col = color.RGBA{0, 0, 0, 255}
-			}
-			img.Set(x, y, col)
-		}
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
+		picture(p.name, canvas)
 	}
 }
 
 func TestReviewFixes(t *testing.T) {
 	// Yahoo leaves yesterday's close empty: its own day change wins over the closes.
-	body := []byte(`{"chart":{"result":[{"meta":{"currency":"GBp","regularMarketPrice":118.7,"regularMarketChangePercent":1.714,"priceHint":2},
+	body := chart(t, `{"chart":{"result":[{"meta":{"currency":"GBp","regularMarketPrice":118.7,"regularMarketChangePercent":1.714,"priceHint":2},
 		"indicators":{"quote":[{"close":[118.35,null,118.70]}]}}]}}`)
 	q, err := parseChart("VOD.L", body)
 	if err != nil {
@@ -352,15 +349,32 @@ func TestOneRowStillShowsATicker(t *testing.T) {
 	c := render.NewCanvas(600, 30, render.FontDefault, 18)
 	rows := []row{{Symbol: "AAPL", Name: "Apple", Price: "1", Change: "+1%"}, {Symbol: "MSFT", Name: "Microsoft", Price: "2", Change: "+2%"}}
 	drawRows(c, rows, 18, "en")
-	black := 0
-	for x := range 60 {
-		for y := 0; y < c.H; y++ {
-			if b, _ := c.InkAt(x, y); b {
-				black++
-			}
-		}
-	}
-	if black == 0 {
+	if black, _ := modulestest.InkIn(c, 0, 0, 60, c.H); !black {
 		t.Error("first ticker symbol not drawn")
+	}
+}
+
+// The login page of a public Wi-Fi in place of an answer must not take the place of the
+// last prices, which are shown when the next update finds no network.
+func TestLastPricesSurviveAnUnreadableAnswer(t *testing.T) {
+	var status int
+	var body string
+	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		testkit.Reply(w, body)
+	}))
+	fetchApple := func() result { return fetchAll(t.Context(), fc, []string{"AAPL"})[0] }
+
+	status, body = http.StatusOK, aaplJSON
+	if r := fetchApple(); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	body = "<html>Please log in</html>"
+	if r := fetchApple(); problem.Classify(r.Err) != problem.BadResponse {
+		t.Errorf("a web page instead of prices: %v", r.Err)
+	}
+	status = http.StatusServiceUnavailable
+	if r := fetchApple(); r.Err != nil || !r.Stale || r.Quote.Price() != 341.5 {
+		t.Errorf("service down: %+v, want the last price", r)
 	}
 }

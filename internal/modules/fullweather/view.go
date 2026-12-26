@@ -58,26 +58,12 @@ func (u windUnit) label() string {
 
 // settings are the display options parsed from settings.json.
 type settings struct {
-	Fahrenheit bool
-	Wind       windUnit
-	Gusts      bool // show the gust next to the mean wind
-	MinMax     bool // annotate the lowest and highest temperature in the chart
-	Hour12     bool
-	Lang       string
+	forecast.Units
+	Wind   windUnit
+	Gusts  bool // show the gust next to the mean wind
+	MinMax bool // annotate the lowest and highest temperature in the chart
+	Lang   string
 }
-
-func (s settings) temp(celsius float64) float64 {
-	if s.Fahrenheit {
-		return forecast.Fahrenheit(celsius)
-	}
-	return celsius
-}
-
-func (s settings) deg(celsius float64) string {
-	return strconv.Itoa(int(math.Round(s.temp(celsius)))) + "°"
-}
-
-func (s settings) german() bool { return i18n.German(s.Lang) }
 
 // chartHours is how far the chart looks ahead (upstream: 22 three-hour slots).
 const chartHours = 66
@@ -168,28 +154,20 @@ func (s settings) windText(mean, gust float64) string {
 
 // buildView condenses the observation and the 3-hour forecasts into the view.
 func buildView(s settings, cur forecast.Current, points []forecast.Point, uvi *float64, now time.Time) view {
-	de := s.german()
 	v := view{
 		Date:        now,
 		Lang:        s.Lang,
 		Icon:        cur.Icon,
-		Temp:        s.deg(cur.Temp),
+		Temp:        s.TempText(cur.Temp),
+		FeelsLike:   i18n.T(s.Lang, "feels_like", s.TempText(cur.FeelsLike)),
 		Description: capitalise(strings.TrimSpace(cur.Description)),
 		Humidity:    strconv.Itoa(cur.Humidity) + " %",
-		Now:         sample{Time: now, Temp: s.temp(cur.Temp)},
+		Now:         sample{Time: now, Temp: s.Temp(cur.Temp)},
 		Fahrenheit:  s.Fahrenheit,
 		MinMax:      s.MinMax,
 		Hour12:      s.Hour12,
 	}
-	v.FeelsLike = i18n.T(s.Lang, "feels_like", s.deg(cur.FeelsLike))
-	clock := "H:mm"
-	if s.Hour12 {
-		clock = "h:mm a"
-	}
-	if !cur.Sunrise.IsZero() { // none in polar day or night
-		v.Sunrise = timefmt.Format(cur.Sunrise.In(now.Location()), clock, "en")
-		v.Sunset = timefmt.Format(cur.Sunset.In(now.Location()), clock, "en")
-	}
+	v.Sunrise, v.Sunset = s.SunTimes(cur)
 	if uvi != nil {
 		v.UV = "UV " + decimal(*uvi, s.Lang)
 		v.UVHigh = *uvi >= 6
@@ -212,24 +190,32 @@ func buildView(s settings, cur forecast.Current, points []forecast.Point, uvi *f
 	end := now.Add(chartHours * time.Hour)
 	for _, p := range points {
 		if p.Time.After(now) && !p.Time.After(end) {
-			v.Samples = append(v.Samples, sample{Time: p.Time, Temp: s.temp(p.Temp), Precip: p.Precip})
+			v.Samples = append(v.Samples, sample{Time: p.Time, Temp: s.Temp(p.Temp), Precip: p.Precip})
 		}
 	}
 
-	y, mo, d := now.Date()
 	for i := range maxDays {
-		start := time.Date(y, mo, d+i, 0, 0, 0, 0, now.Location())
+		start := timefmt.Day(now, i)
 		var day []forecast.Point
+		rain := 0.0
 		for _, p := range points {
-			if forecast.SameDay(p.Time, start) && (i > 0 || p.Time.After(now.Add(-90*time.Minute))) {
+			if i == 0 && !p.Time.After(now.Add(-90*time.Minute)) {
+				continue
+			}
+			if forecast.SameDay(p.Time, start) {
 				day = append(day, p)
+			}
+			// Its rain fell in the three hours before it; their middle says on which day,
+			// so the slot at midnight counts for the evening.
+			if forecast.SameDay(p.Time.Add(-90*time.Minute), start) {
+				rain += p.Precip
 			}
 		}
 		if len(day) == 0 && i > 0 {
 			break
 		}
 		col := dayCol{Today: i == 0}
-		hi, lo, rain := math.Inf(-1), math.Inf(1), 0.0
+		hi, lo := math.Inf(-1), math.Inf(1)
 		if i == 0 {
 			hi, lo = cur.Temp, cur.Temp
 			col.Icon = forecast.DayIcon(points, cur.Icon, now)
@@ -239,10 +225,10 @@ func buildView(s settings, cur forecast.Current, points []forecast.Point, uvi *f
 			col.Label = timefmt.Format(start, "ddd", s.Lang)
 		}
 		for _, p := range day {
-			hi, lo, rain = math.Max(hi, p.Temp), math.Min(lo, p.Temp), rain+p.Precip
+			hi, lo = max(hi, p.Temp), min(lo, p.Temp)
 		}
-		col.Hi, col.Lo = s.deg(hi), s.deg(lo)
-		if de {
+		col.Hi, col.Lo = s.TempText(hi), s.TempText(lo)
+		if i18n.German(s.Lang) {
 			col.Date = timefmt.Format(start, "D. MMM", s.Lang)
 		} else {
 			col.Date = timefmt.Format(start, "MMM D", s.Lang)

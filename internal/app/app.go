@@ -3,7 +3,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -11,24 +10,15 @@ import (
 	"inkycal/internal/epd"
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
-	"inkycal/internal/render"
-	"inkycal/internal/schedule"
 	"inkycal/internal/state"
 )
 
-const (
-	moduleTimeout = 60 * time.Second
-	networkWait   = 30 * time.Second // then the modules run on their cache
-	minSleep      = 90 * time.Second // the RTC alarm must not pass while we shut down
-	alarmEveryDay = 127              // PiSugar weekday bitmask
-)
-
 type PiSugar interface {
-	Battery() (float64, error)
-	PowerPlugged() (bool, error)
-	RTCToPi() error
-	PiToRTC() error
-	SetAlarm(t time.Time, repeat int) error
+	Battery(ctx context.Context) (float64, error)
+	PowerPlugged(ctx context.Context) (bool, error)
+	RTCToPi(ctx context.Context) error
+	PiToRTC(ctx context.Context) error
+	SetAlarm(ctx context.Context, t time.Time, repeat int) error
 }
 
 type System interface {
@@ -58,6 +48,7 @@ type Options struct {
 	Loc      *time.Location
 	Now      func() time.Time
 	Registry map[string]modules.Factory
+	Redraw   bool // show the page even if it did not change (dry-run)
 }
 
 type Timings struct {
@@ -72,220 +63,73 @@ type Result struct {
 	Timings      Timings
 }
 
-// nextWake uses the fixed update_times when configured, else the update_interval grid.
-func nextWake(s *config.Settings, now time.Time) time.Time {
-	if times, err := schedule.ParseTimes(s.UpdateTimes); err == nil && len(times) > 0 {
-		return schedule.NextWakeAt(now, times, minSleep)
-	}
-	return schedule.NextWake(now, int(s.UpdateInterval), minSleep)
-}
-
-func shouldPowerOff(s *config.Settings, hasPiSugar, alarmOK, maintenance, plugged bool) bool {
-	return hasPiSugar && bool(s.ShutdownAfterRun) && alarmOK && !maintenance && !plugged
-}
-
-// RunCycle renders and shows one update. The returned Result is valid even when err != nil.
-func RunCycle(ctx context.Context, o *Options) (Result, error) {
-	start := time.Now()
-	s := o.Settings
-	res := Result{Timings: Timings{Boot: o.System.Uptime()}}
-
-	if o.PiSugar != nil && !o.System.NTPSynced() {
-		if err := o.PiSugar.RTCToPi(); err != nil {
-			slog.Warn("rtc → system clock failed", "err", err)
-		}
-	}
-	now := o.Now().In(o.Loc)
-	res.Wake = nextWake(s, now)
-	st, err := state.Load(o.StateDir)
-	if err != nil {
-		slog.Warn("state unreadable, starting fresh", "err", err)
-		st = state.State{}
-	}
-
-	// Wake and initialise the panel while the network comes up and the modules fetch.
-	prepared := make(chan struct{})
-	prep, canPrepare := o.Display.(epd.Preparer)
-	if canPrepare {
-		go func() {
-			defer close(prepared)
-			if err := prep.Prepare(); err != nil {
-				slog.Warn("panel init ahead of the refresh failed, retrying at refresh", "err", err)
-			}
-		}()
-	} else {
-		close(prepared)
-	}
-	// release puts a panel woken ahead of time back to sleep when nothing is shown.
-	release := func() {
-		<-prepared
-		if canPrepare {
-			if err := prep.Release(); err != nil {
-				slog.Warn("putting the prepared panel to sleep failed", "err", err)
-			}
-		}
-	}
-	if o.Network != nil {
-		// A cycle that died after switching the radio off (crash, failed power-off)
-		// must not leave the device unreachable: make sure it is on.
-		if err := o.Network.RadioOn(); err != nil {
-			slog.Debug("switching the radio on failed", "err", err)
-		}
-		t0 := time.Now()
-		if o.Network.Wait(ctx, networkWait) {
-			slog.Info("network up", "waited", time.Since(t0).Round(time.Millisecond))
-		} else {
-			slog.Warn("no network, modules use their cache", "waited", time.Since(t0).Round(time.Millisecond))
-		}
-	}
-
-	composed, err := Compose(ctx, o.composeOptions(), now)
-	if err != nil {
-		release()
-		return res, err
-	}
-	for i, m := range composed.Modules {
-		if m.Err != nil {
-			res.ModuleErrors = append(res.ModuleErrors, m.Err.Error())
-			slog.Error("module failed", "position", i+1, "err", m.Err)
-		}
-	}
-	res.Timings.Modules = time.Since(start) // as before: cycle start until the modules are done
-	o.Fetch.Prune(14 * 24 * time.Hour)
-	panelW, panelH := o.Display.Size()
-	frame, err := render.Pack(composed.Canvas, panelW, panelH, int(s.Orientation))
-	if err != nil {
-		release()
-		return res, err
-	}
-	res.Timings.Render = time.Since(start) - res.Timings.Modules
-
-	calibrate := !bool(s.DisableCalibration) && schedule.CalibrationDue(now, s.CalibrationHours, st.LastCalibration)
-	res.Refreshed = calibrate || !bool(s.ImageHash) || frame.Hash() != st.LastHash
-	displayDone := make(chan error, 1)
-	if res.Refreshed {
-		go func() {
-			<-prepared
-			if calibrate {
-				if err := o.Display.Clear(int(s.CalibrationCycles)); err != nil {
-					displayDone <- fmt.Errorf("calibration: %w", err)
-					return
-				}
-			}
-			displayDone <- o.Display.Show(frame)
-		}()
-	} else {
-		slog.Info("image unchanged, skipping refresh")
-		go func() {
-			release()
-			displayDone <- nil
-		}()
-	}
-
-	// While the panel refreshes (~20 s): RTC housekeeping.
-	alarmOK, plugged := false, false
-	if o.PiSugar != nil {
-		if o.System.NTPSynced() {
-			if err := o.PiSugar.PiToRTC(); err != nil {
-				slog.Warn("system clock → rtc failed", "err", err)
-			}
-		}
-		if err := o.PiSugar.SetAlarm(res.Wake, alarmEveryDay); err != nil {
-			slog.Error("setting wake-up alarm failed, staying on", "err", err)
-		} else {
-			alarmOK = true
-		}
-		plugged, _ = o.PiSugar.PowerPlugged() // unsupported on old models → false
-	}
-	// Nothing needs the network any more if we power off afterwards: switch the
-	// radio off for the refresh (~50 s on the 12.48"), it costs battery for nothing.
-	radioOff := false
-	if o.Network != nil && shouldPowerOff(s, o.PiSugar != nil, alarmOK, o.System.Maintenance(), plugged) {
-		if err := o.Network.RadioOff(); err != nil {
-			slog.Warn("switching the radio off failed", "err", err)
-		} else {
-			slog.Info("radio off for the refresh, powering off afterwards")
-		}
-		radioOff = true
-	}
-
-	displayErr := <-displayDone
-	res.Timings.Display = time.Since(start) - res.Timings.Modules - res.Timings.Render
-
-	// Modules, calibration or a cold panel can take longer than minSleep: never power off
-	// with an alarm that has passed (repeat=127 would only wake us the next day).
-	if alarmOK && res.Wake.Sub(o.Now()) < minSleep {
-		res.Wake = nextWake(s, o.Now().In(o.Loc))
-		if err := o.PiSugar.SetAlarm(res.Wake, alarmEveryDay); err != nil {
-			slog.Error("re-setting wake-up alarm failed, staying on", "err", err)
-			alarmOK = false
-		}
-	}
-	if displayErr == nil && res.Refreshed {
-		st.LastHash = frame.Hash()
-		if calibrate {
-			st.LastCalibration = now
-		}
-	}
-	if len(res.ModuleErrors) == 0 {
-		st.Counter++
-	} else {
-		st.Counter = 0
-	}
-	if err := state.Save(o.StateDir, st); err != nil {
-		slog.Warn("saving state failed", "err", err)
-	}
-
-	res.PowerOff = shouldPowerOff(s, o.PiSugar != nil, alarmOK, o.System.Maintenance(), plugged)
-	if radioOff && !res.PowerOff { // staying on after all: keep the device reachable
-		if err := o.Network.RadioOn(); err != nil {
-			slog.Error("switching the radio back on failed", "err", err)
-		}
-	}
-	res.Timings.Total = time.Since(start)
-	t := res.Timings
-	slog.Info("cycle done", "boot", t.Boot, "modules", t.Modules, "render", t.Render, "display", t.Display,
-		"total", t.Total, "refreshed", res.Refreshed, "wake", res.Wake.Format(time.RFC3339), "power_off", res.PowerOff)
-	line := fmt.Sprintf("%s,%.2f,%.2f,%.2f,%.2f,%.2f,%v", now.Format(time.RFC3339),
-		t.Boot.Seconds(), t.Modules.Seconds(), t.Render.Seconds(), t.Display.Seconds(), t.Total.Seconds(), res.Refreshed)
-	if err := state.AppendTiming(o.StateDir, line); err != nil {
-		slog.Warn("writing timings failed", "err", err)
-	}
-	return res, displayErr
-}
-
 // Loop runs cycles until the device powers off or ctx is cancelled.
 func Loop(ctx context.Context, o *Options) error {
 	for {
 		res, err := RunCycle(ctx, o)
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			slog.Error("cycle failed", "err", err)
 		}
-		if res.PowerOff {
-			slog.Info("powering off", "wake", res.Wake.Format(time.RFC3339))
-			return o.System.PowerOff()
+		powerOff := res.PowerOff
+		if !powerOff {
+			if powerOff, err = o.sleep(ctx, res.Wake); err != nil {
+				return err
+			}
 		}
-		wait := res.Wake.Sub(o.Now())
-		slog.Info("sleeping until next update", "wait", wait.Round(time.Second))
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
+		if powerOff {
+			slog.Info("powering off")
+			return o.System.PowerOff()
 		}
 	}
 }
 
-// Calibrate runs the panel's clean cycles and forgets the last frame hash, so the next cycle
-// redraws the (now white) panel even if the content did not change.
+// sleep waits for the update at wake and reports whether the device can power off instead.
+//
+// It looks around every minute: what keeps a battery device on (USB power, the maintenance
+// file, a failed alarm) may be gone, and NTP may have corrected the clock wake was computed
+// with. Until the next update that would cost up to a day of battery, or the update itself.
+func (o *Options) sleep(ctx context.Context, wake time.Time) (powerOff bool, err error) {
+	slog.Info("sleeping until next update", "wake", wake.Format(time.RFC3339))
+	for {
+		now := o.Now().In(o.Loc)
+		if next := nextWake(o.Settings, now); next.Before(wake) { // the clock was ahead
+			wake = next
+		}
+		if !now.Before(wake) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(min(wake.Sub(now), time.Minute)):
+		}
+		if wake.Sub(o.Now()) < minSleep {
+			continue
+		}
+		// One failed answer in a day of asking must not cut the power under someone's hands.
+		if on, err := o.staysOn(ctx); on || err != nil {
+			continue
+		}
+		if err := o.PiSugar.SetAlarm(ctx, wake, alarmEveryDay); err != nil {
+			slog.Debug("still no wake-up alarm, staying on", "err", err)
+			continue
+		}
+		slog.Info("nothing keeps the device on any more", "wake", wake.Format(time.RFC3339))
+		return true, nil
+	}
+}
+
+// Calibrate runs the panel's clean cycles. It forgets the last frame hash first, so the next
+// cycle redraws the page even if its content did not change and the cleaning failed half-way.
 func Calibrate(o *Options) error {
+	st := o.loadState()
+	st.LastHash = ""
+	if err := state.Save(o.StateDir, st); err != nil {
+		slog.Warn("saving state failed", "err", err)
+	}
 	if err := o.Display.Clear(int(o.Settings.CalibrationCycles)); err != nil {
 		return err
 	}
-	st, err := state.Load(o.StateDir)
-	if err != nil {
-		st = state.State{}
-	}
-	st.LastHash = ""
 	st.LastCalibration = o.Now()
 	return state.Save(o.StateDir, st)
 }

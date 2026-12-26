@@ -6,7 +6,7 @@ ARCH    ?= arm64
 GOFMT   := $(shell go env GOROOT)/bin/gofmt
 GODIRS  := cmd internal tools deploy
 
-.PHONY: setup dev test lint format check bench wakebench build-arm64 build-armv7 build-armv6 release deploy
+.PHONY: setup dev test lint format check uitest pictures bench wakebench build-arm64 build-armv7 build-armv6 release deploy
 
 setup:
 	go mod download
@@ -22,11 +22,12 @@ test:
 	go vet ./...
 	go test ./...
 
-# gofmt + vet + static analysis (pinned tool version, no install needed).
+# gofmt, go vet, staticcheck and golangci-lint (.golangci.yml); pinned versions, no install needed.
 lint:
 	@out=$$($(GOFMT) -l $(GODIRS)) || exit 1; test -z "$$out" || { echo "not gofmt-formatted, run make format:"; echo "$$out"; exit 1; }
 	go vet ./...
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
 
 format:
 	$(GOFMT) -w $(GODIRS)
@@ -36,6 +37,16 @@ check: lint
 	go test ./...
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 	node --test internal/builder/ui/*.test.mjs
+
+# The builder in a real browser (needs Playwright, see tools/uitest).
+uitest:
+	go build -o tmp/uitest/$(BIN) ./cmd/inkycal
+	INKYCAL_BIN=tmp/uitest/$(BIN) node --test --test-concurrency=4 tools/uitest/*.test.mjs
+
+# The pictures of docs/images (needs Playwright and ffmpeg); ONLY=drag for one of them.
+pictures:
+	go test -c -o tmp/pictures/builder.test ./internal/builder
+	DEMO=tmp/pictures/builder.test ONLY=$(ONLY) node tools/pictures/take.mjs
 
 # In-process benchmarks of the wake path; compare two runs with benchstat.
 bench:

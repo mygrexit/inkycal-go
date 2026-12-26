@@ -1,0 +1,113 @@
+package epd
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"log/slog"
+	"path/filepath"
+
+	"inkycal/internal/atomicfile"
+	"inkycal/internal/render"
+)
+
+type pngDisplay struct {
+	path string
+	w, h int
+}
+
+// NewPNG returns a Display that writes each frame as PNG (as the panel shows it, landscape).
+func NewPNG(path string, w, h int) Display { return &pngDisplay{path: path, w: w, h: h} }
+
+func (p *pngDisplay) Size() (int, int) { return p.w, p.h }
+
+func (p *pngDisplay) Clear(int) error { return nil }
+
+func (p *pngDisplay) Show(f render.Frame) error {
+	if err := checkFrame(f, p.w, p.h); err != nil {
+		return err
+	}
+	return writePNG(p.path, f.Preview())
+}
+
+// Upstream's image_file and image_file_12_in_48 "drivers" (drivers/image_file*.py) show
+// nothing: getbuffer saves the image as getbuffer_image.png and display saves it again as
+// display_image.png, both in the working directory. The image is main.py's merged
+// black/white canvas with the colour band pasted in pure red (models without "colour"),
+// in portrait as Inkycal renders it (getbuffer does not rotate here).
+
+// imageFile writes frames like upstream's image_file drivers.
+type imageFile struct {
+	dir  string
+	w, h int
+}
+
+// newImageFile writes into dir ("" = the working directory, like upstream).
+func newImageFile(dir string, w, h int) *imageFile { return &imageFile{dir: dir, w: w, h: h} }
+
+func (d *imageFile) Size() (int, int) { return d.w, d.h }
+
+// Show writes getbuffer_image.png and display_image.png (the same portrait image).
+func (d *imageFile) Show(f render.Frame) error {
+	if err := checkFrame(f, d.w, d.h); err != nil {
+		return err
+	}
+	img := portraitImage(f)
+	for _, name := range []string{"getbuffer_image.png", "display_image.png"} {
+		if err := writePNG(filepath.Join(d.dir, name), img); err != nil {
+			return err
+		}
+	}
+	abs, _ := filepath.Abs(filepath.Join(d.dir, "display_image.png"))
+	slog.Info("image written", "path", abs)
+	return nil
+}
+
+// Clear mirrors calibrate() for a model without colour: black, white per cycle.
+func (d *imageFile) Clear(cycles int) error {
+	stride := (d.w + 7) / 8
+	black := render.Frame{W: d.w, H: d.h, Black: make([]byte, stride*d.h), Red: make([]byte, stride*d.h)}
+	white := render.Frame{W: d.w, H: d.h, Black: filled(stride*d.h, 0xFF), Red: black.Red}
+	for range cycles {
+		for _, f := range []render.Frame{black, white} {
+			if err := d.Show(f); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// portraitImage returns the canvas Inkycal rendered (H x W): render.Pack maps canvas
+// pixel (sx, sy) = (H-1-dy, dx) to frame pixel (dx, dy), so canvas (x, y) is frame
+// (y, H-1-x). Red wins over black, as Images.merge pastes the red layer on top.
+func portraitImage(f render.Frame) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, f.H, f.W))
+	stride := (f.W + 7) / 8
+	for y := range f.W {
+		for x := range f.H {
+			dx, dy := y, f.H-1-x
+			idx, bit := dy*stride+dx/8, byte(0x80>>(dx%8))
+			c := color.NRGBA{255, 255, 255, 255}
+			if f.Black[idx]&bit == 0 {
+				c = color.NRGBA{0, 0, 0, 255}
+			}
+			if f.Red[idx]&bit != 0 {
+				c = color.NRGBA{255, 0, 0, 255}
+			}
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	return img
+}
+
+// writePNG replaces the file at path in one step, so a viewer never sees half a picture.
+// Everybody may read it: the service runs as root, the pictures are for the user.
+func writePNG(path string, img image.Image) error {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, buf.Bytes(), 0o644, false)
+}

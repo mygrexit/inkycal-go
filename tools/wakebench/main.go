@@ -10,10 +10,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,15 +29,17 @@ func main() {
 	settings := flag.String("settings", "tools/wakebench/settings.json", "offline settings for the dry run")
 	maxSlower := flag.Float64("max-slower", 0, "fail when the working tree's median is more than this many percent slower (0 = report only)")
 	flag.Parse()
-	if err := run(*base, *n, *settings, *maxSlower); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, *base, *n, *settings, *maxSlower); err != nil {
 		fmt.Fprintln(os.Stderr, "wakebench:", err)
 		os.Exit(1)
 	}
 }
 
-func run(base string, n int, settings string, maxSlower float64) error {
+func run(ctx context.Context, base string, n int, settings string, maxSlower float64) (err error) {
 	if base == "" {
-		out, err := exec.Command("git", "describe", "--tags", "--abbrev=0", "--match", "v*").Output()
+		out, err := exec.CommandContext(ctx, "git", "describe", "--tags", "--abbrev=0", "--match", "v*").Output()
 		if err != nil {
 			return fmt.Errorf("no v* tag to compare with; pass -base: %w", err)
 		}
@@ -44,29 +49,31 @@ func run(base string, n int, settings string, maxSlower float64) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
 
 	oldBin, newBin := filepath.Join(tmp, "old"), filepath.Join(tmp, "new")
 	tree := filepath.Join(tmp, "tree")
-	if err := sh("", "git", "worktree", "add", "--detach", "--quiet", tree, base); err != nil {
+	if err := git(ctx, "worktree", "add", "--detach", "--quiet", tree, base); err != nil {
 		return err
 	}
-	defer sh("", "git", "worktree", "remove", "--force", tree)
-	if err := build(tree, oldBin); err != nil {
+	defer func() { // also after Ctrl+C
+		err = errors.Join(err, git(context.WithoutCancel(ctx), "worktree", "remove", "--force", tree))
+	}()
+	if err := build(ctx, tree, oldBin); err != nil {
 		return fmt.Errorf("build %s: %w", base, err)
 	}
-	if err := build(".", newBin); err != nil {
+	if err := build(ctx, ".", newBin); err != nil {
 		return fmt.Errorf("build working tree: %w", err)
 	}
 
 	// Alternate the binaries so drift (thermal, other load) hits both alike.
 	var oldT, newT []time.Duration
 	for i := range n + 1 {
-		o, err := dryRun(oldBin, settings, tmp)
+		o, err := dryRun(ctx, oldBin, settings, tmp)
 		if err != nil {
 			return fmt.Errorf("%s: %w", base, err)
 		}
-		w, err := dryRun(newBin, settings, tmp)
+		w, err := dryRun(ctx, newBin, settings, tmp)
 		if err != nil {
 			return fmt.Errorf("working tree: %w", err)
 		}
@@ -85,21 +92,20 @@ func run(base string, n int, settings string, maxSlower float64) error {
 	return nil
 }
 
-func build(dir, out string) error {
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", "-s -w", "-o", out, "./cmd/inkycal")
+func build(ctx context.Context, dir, out string) error {
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", out, "./cmd/inkycal")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
 
-func dryRun(bin, settings, tmp string) (time.Duration, error) {
-	state, err := os.MkdirTemp(tmp, "state-")
+func dryRun(ctx context.Context, bin, settings, tmp string) (time.Duration, error) {
+	state, err := os.MkdirTemp(tmp, "state-") // goes with tmp
 	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(state)
-	cmd := exec.Command(bin, "--mode", "dry-run", "--settings", settings,
+	cmd := exec.CommandContext(ctx, bin, "--mode", "dry-run", "--settings", settings,
 		"--out", filepath.Join(state, "out.png"), "--state-dir", state)
 	start := time.Now()
 	out, err := cmd.CombinedOutput()
@@ -119,9 +125,8 @@ func median(ds []time.Duration) time.Duration {
 	return s[len(s)/2]
 }
 
-func sh(dir string, name string, args ...string) error {
-	cmd := exec.Command(name, args...)
-	cmd.Dir = dir
+func git(ctx context.Context, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
