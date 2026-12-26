@@ -51,6 +51,8 @@ function toggle(field, on, onChange) {
     h("input", { type: "checkbox", role: "switch", checked: on, data: { key: field.key }, onchange: e => onChange(e.target.checked) }));
 }
 
+let choices = 0;
+
 const isYesNo = field => field.options.length === 2 && field.options.includes("yes") && field.options.includes("no");
 
 // choice shows up to three short options side by side, more as a list. An option left at
@@ -64,9 +66,10 @@ function choice(field, shown, onChange, lang) {
   };
   const few = field.options.length <= 3 && !field.custom && !field.empty && field.options.map(label).join("").length <= 30;
   if (few && now !== "") {
+    const name = `choice-${++choices}`; // the page and a dialog can show the same setting
     return h("div", { class: "field", role: "radiogroup", "aria-label": field.label }, h("span", {}, field.label),
       h("div", { class: "segments" }, field.options.map(o => h("label", {},
-        h("input", { type: "radio", name: field.key, value: String(o), checked: String(o) === String(now), data: String(o) === String(now) ? { key: field.key } : {}, onchange: () => pick(String(o)) }),
+        h("input", { type: "radio", name, value: String(o), checked: String(o) === String(now), data: String(o) === String(now) ? { key: field.key } : {}, onchange: () => pick(String(o)) }),
         h("span", {}, label(o))))));
   }
   const known = now === "" || field.options.some(o => String(o) === String(now));

@@ -5,6 +5,7 @@ import { api, token } from "./api.js";
 import { state, modules, metaOf, titleOf, panel, cells, spansFor, grid, canUndo, canRedo, undo, redo, select, removeTile, duplicateTile, step, resizeTo, toGrid, startOver, snapshot, isDirty, onChange } from "./state.js";
 import { resizeCell } from "./grid.js";
 import { normalize, question } from "./form.js";
+import { SCHEDULES, applySchedule } from "./wizard.js";
 import { loadFonts } from "./look.js";
 import { refreshData, onPreview } from "./preview.js";
 import { wireStage, setView, flash } from "./stage.js";
@@ -75,7 +76,7 @@ async function load() {
     const s = await res.json();
     s.modules = (s.modules || []).sort((a, b) => (a.position || 0) - (b.position || 0));
     for (const m of s.modules) m.config = normalize(m.name, m.config || {});
-    state.settings = s;
+    state.settings = isNew ? applySchedule(s, SCHEDULES.find(x => x.id === "daily")) : s;
     converted = toGrid();
     if (converted) toast(converted + " Nothing is written until you save.");
     if (!panel()) toast(`"${s.model}" is not a display the builder knows.`, ["Choose yours", openDisplays]);
@@ -85,7 +86,7 @@ async function load() {
   }
   document.body.classList.remove("loading");
   startOver({ asSaved: !isNew && !converted });
-  if (isNew) openAssistant({ isNew });
+  if (isNew) openAssistant();
 }
 
 // ---------- keyboard ----------

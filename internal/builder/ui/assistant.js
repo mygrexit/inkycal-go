@@ -33,8 +33,7 @@ export function wireAssistant(onSave) {
   onPreview(() => mirror());
 }
 
-export async function openAssistant({ isNew = false } = {}) {
-  if (isNew) state.settings = applySchedule(state.settings, SCHEDULES.find(s => s.id === "daily"));
+export async function openAssistant() {
   await loadSamples((state.catalog.templates || []).map(t => templatePicture(t.id)));
   show(0);
   $("#wizard").showModal();

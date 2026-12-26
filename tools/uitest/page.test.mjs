@@ -149,3 +149,18 @@ test("the button that says what a tile needs is inside flat tiles too", async t 
     assert.ok(inner.y >= outer.y - 6 && inner.y + inner.height <= outer.y + outer.height + 6, `${JSON.stringify(inner)} in ${JSON.stringify(outer)}`);
   }
 });
+
+test("a new page wakes once a day, in the form and after undo", async t => {
+  const { page, save, saved } = await open(t);
+  const wakes = () => page.locator("#inspector [data-key=update_mode]").evaluate(el => el.value);
+  for (let i = 0; i < 4 && await page.locator("#wizard").isVisible(); i++) await page.click("#wizard-next");
+  assert.equal(await page.locator("#wizard").isVisible(), false);
+  assert.equal(await wakes(), "times", "the form shows another schedule than the settings have");
+  await page.click("[data-module=Greek]");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  assert.equal(await page.locator(".tile").count(), 0);
+  assert.equal(await wakes(), "times");
+  await save();
+  assert.deepEqual(saved().update_times, ["06:00"]);
+});
