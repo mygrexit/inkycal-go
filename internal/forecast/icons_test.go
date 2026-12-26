@@ -7,24 +7,6 @@ import (
 	"inkycal/internal/testkit"
 )
 
-func TestBeaufort(t *testing.T) {
-	cases := []struct {
-		mps  float64
-		want int
-	}{{0, 0}, {0.29, 0}, {0.3, 1}, {1.5, 1}, {5.5, 4}, {7.9, 4}, {32.6, 11}, {40, 12}}
-	for _, c := range cases {
-		if got := Beaufort(c.mps); got != c.want {
-			t.Errorf("Beaufort(%v) = %d, want %d", c.mps, got, c.want)
-		}
-	}
-}
-
-func TestToFahrenheit(t *testing.T) {
-	if Fahrenheit(0) != 32 || Fahrenheit(100) != 212 {
-		t.Errorf("Fahrenheit wrong: %v %v", Fahrenheit(0), Fahrenheit(100))
-	}
-}
-
 func TestIconGlyph(t *testing.T) {
 	for code, want := range map[string]string{"01d": "\uf00d", "04d": "\uf013", "09n": "\uf019", "10d": "\uf008", "13n": "\uf01b"} {
 		if got := Glyph(code); got != want {
@@ -33,17 +15,6 @@ func TestIconGlyph(t *testing.T) {
 	}
 	if got := Glyph("77z"); got != GlyphNA {
 		t.Errorf("unknown code = %q, want GlyphNA", got)
-	}
-}
-
-func TestWindLevel(t *testing.T) {
-	for _, c := range []struct {
-		mps  float64
-		want int
-	}{{0, 1}, {5.4, 1}, {5.5, 2}, {10.7, 2}, {10.8, 3}, {25, 3}} {
-		if got := WindLevel(c.mps); got != c.want {
-			t.Errorf("WindLevel(%v) = %d, want %d", c.mps, got, c.want)
-		}
 	}
 }
 

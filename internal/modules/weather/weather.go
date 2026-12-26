@@ -33,12 +33,8 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if err != nil {
 		return nil, err
 	}
-	s := settings{
-		Fahrenheit: strings.EqualFold(rc.Units, "imperial"),
-		Hour12:     int(rc.HourFormat) == 12,
-		Lang:       c.Language,
-	}
-	return &Module{common: c, src: src, set: s}, nil
+	units := forecast.Units{Fahrenheit: strings.EqualFold(rc.Units, "imperial"), Hour12: rc.HourFormat == 12}
+	return &Module{common: c, src: src, set: settings{Units: units, Lang: c.Language}}, nil
 })
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {

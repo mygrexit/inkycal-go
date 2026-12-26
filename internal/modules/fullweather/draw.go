@@ -48,7 +48,7 @@ func draw(c *render.Canvas, v view) {
 	u := w / 904
 	switch {
 	case h >= 520*u:
-		s := math.Min(u, h/(headerH+4*gapH+chartMin+daysH))
+		s := min(u, h/(headerH+4*gapH+chartMin+daysH))
 		drawHeader(c, v, 0, s)
 		y := px(headerH+gapH, s)
 		c.HLine(0, c.W-1, y, render.InkBlack)
@@ -66,14 +66,14 @@ func draw(c *render.Canvas, v view) {
 		y += px(gapH, s)
 		drawDays(c, v, 0, y, c.W, c.H-y, s)
 	case h >= 330*u:
-		s := math.Min(u, h/(headerH+2*gapH+daysH))
+		s := min(u, h/(headerH+2*gapH+daysH))
 		drawHeader(c, v, 0, s)
 		y := px(headerH+gapH, s)
 		c.HLine(0, c.W-1, y, render.InkBlack)
 		y += px(gapH, s)
 		drawDays(c, v, 0, y, c.W, c.H-y, s)
 	default:
-		s := math.Min(u, h/(headerH+6))
+		s := min(u, h/(headerH+6))
 		drawHeader(c, v, (c.H-px(headerH, s))/2, s)
 	}
 }
@@ -204,7 +204,7 @@ func drawChart(c *render.Canvas, v view, x, y, w, h int, s float64) {
 
 	lo, hi, rainMax := math.Inf(1), math.Inf(-1), 0.0
 	for _, p := range samples {
-		lo, hi, rainMax = math.Min(lo, p.Temp), math.Max(hi, p.Temp), math.Max(rainMax, p.Precip)
+		lo, hi, rainMax = min(lo, p.Temp), max(hi, p.Temp), max(rainMax, p.Precip)
 	}
 	axisH := u(12) + tickCap + u(14) + c.CapHeight(dayLabel) + u(4)
 	top := y + u(12)
@@ -225,10 +225,9 @@ func drawChart(c *render.Canvas, v view, x, y, w, h int, s float64) {
 		thi += step
 	}
 
-	deg := func(t float64) string { return strconv.Itoa(int(math.Round(t))) + "°" }
 	labW := 0
 	for t := tlo; t <= thi+step/2; t += step {
-		labW = max(labW, c.Advance(deg(t), tick))
+		labW = max(labW, c.Advance(forecast.Degrees(t), tick))
 	}
 	pmax := precipScale(rainMax)
 	pLabel := strconv.Itoa(int(pmax)) + " mm"
@@ -247,7 +246,7 @@ func drawChart(c *render.Canvas, v view, x, y, w, h int, s float64) {
 	// Temperature grid: dotted lines with labels on the left.
 	for t := tlo; t <= thi+step/2; t += step {
 		yy := yOf(t)
-		c.TextRight(left-u(12), yy+tickCap/2, deg(t), tick, render.InkBlack)
+		c.TextRight(left-u(12), yy+tickCap/2, forecast.Degrees(t), tick, render.InkBlack)
 		if t > tlo {
 			dotted(c, left, right, yy, max(4, u(5)))
 		}
@@ -262,7 +261,7 @@ func drawChart(c *render.Canvas, v view, x, y, w, h int, s float64) {
 		bx0, bx1 := xOf(p.Time.Add(-3*time.Hour)), xOf(p.Time)
 		inset := max(1, (bx1-bx0)/8)
 		bx0, bx1 = max(left, bx0+inset), bx1-inset
-		by := bottom - max(2, int(float64(ph)*math.Min(p.Precip, pmax)/pmax))
+		by := bottom - max(2, int(float64(ph)*min(p.Precip, pmax)/pmax))
 		shade(c, bx0, by, bx1, bottom)
 	}
 
@@ -340,7 +339,7 @@ func drawChart(c *render.Canvas, v view, x, y, w, h int, s float64) {
 		}
 		label := func(i int, above bool) {
 			p := samples[i]
-			lbl := deg(p.Temp)
+			lbl := forecast.Degrees(p.Temp)
 			lw := c.Advance(lbl, tick)
 			cx := clamp(xOf(p.Time), left+lw/2, right-lw/2)
 			by := yOf(p.Temp) + u(12) + tickCap
@@ -397,7 +396,7 @@ func drawDays(c *render.Canvas, v view, x, y, w, h int, s float64) {
 	if float64(h) < 0.98*daysH*s {
 		design, dateH = daysH-dateRowH, 0
 	}
-	ds := math.Min(math.Min(float64(h)/design, s*1.3), float64(colW)/150)
+	ds := min(float64(h)/design, s*1.3, float64(colW)/150)
 	u := func(f float64) int { return px(f, ds) }
 	y += max(0, (h-u(design))/2)
 

@@ -1,7 +1,43 @@
 package forecast
 
-// Fahrenheit converts °C to °F.
-func Fahrenheit(c float64) float64 { return c*9.0/5.0 + 32.0 }
+import (
+	"math"
+	"strconv"
+
+	"inkycal/internal/timefmt"
+)
+
+// Units are how a view writes temperatures and times of the day.
+type Units struct {
+	Fahrenheit bool
+	Hour12     bool
+}
+
+// Temp converts °C to the unit shown.
+func (u Units) Temp(celsius float64) float64 {
+	if u.Fahrenheit {
+		return celsius*9.0/5.0 + 32.0
+	}
+	return celsius
+}
+
+// TempText writes a temperature given in °C in the unit shown: "14°".
+func (u Units) TempText(celsius float64) string { return Degrees(u.Temp(celsius)) }
+
+// Degrees writes a temperature that is already in the unit shown.
+func Degrees(t float64) string { return strconv.Itoa(int(math.Round(t))) + "°" }
+
+// SunTimes writes c's sunrise and sunset, "" when there are none (polar day or night).
+func (u Units) SunTimes(c Current) (rise, set string) {
+	if c.Sunrise.IsZero() {
+		return "", ""
+	}
+	clock := "H:mm"
+	if u.Hour12 {
+		clock = "h:mm a"
+	}
+	return timefmt.Format(c.Sunrise, clock, "en"), timefmt.Format(c.Sunset, clock, "en")
+}
 
 // Beaufort converts m/s to the Beaufort scale (thresholds from the Python wrapper).
 func Beaufort(mps float64) int {

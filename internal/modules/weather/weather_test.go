@@ -36,7 +36,7 @@ func TestNewValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	mod := m.(*Module)
-	want := settings{Fahrenheit: true, Hour12: true, Lang: "en"}
+	want := settings{Units: forecast.Units{Fahrenheit: true, Hour12: true}, Lang: "en"}
 	if mod.set != want {
 		t.Errorf("settings = %+v, want %+v", mod.set, want)
 	}
@@ -103,7 +103,7 @@ func TestDrawDayFitsOtherShapes(t *testing.T) {
 func TestSunTimesWith12HourClockFit(t *testing.T) {
 	now := time.Date(2026, 6, 21, 8, 0, 0, 0, testkit.Berlin(t))
 	cur := forecast.Current{Icon: "01d", Temp: 20, Sunrise: now.Add(-3 * time.Hour), Sunset: now.Add(14*time.Hour + 2*time.Minute)}
-	v := buildDay(settings{Hour12: true, Lang: "en"}, cur, nil, now)
+	v := buildDay(settings{Units: forecast.Units{Hour12: true}, Lang: "en"}, cur, nil, now)
 	for _, font := range []string{"sans", "serif", "mono"} {
 		c := render.NewThemedCanvas(904, 250, render.FontDefault, 14, &render.Theme{Fonts: render.Pair(font)})
 		drawDay(c, v, "en")

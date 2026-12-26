@@ -60,7 +60,7 @@ func TestNewUpstreamKeys(t *testing.T) {
 	if want := source(t, 51.51, -0.13, "de", true); !reflect.DeepEqual(mod.src, want) {
 		t.Errorf("source %+v, want %+v", mod.src, want)
 	}
-	want := settings{Fahrenheit: true, Wind: windKMH, Gusts: false, MinMax: true, Lang: "de"}
+	want := settings{Units: forecast.Units{Fahrenheit: true}, Wind: windKMH, Gusts: false, MinMax: true, Lang: "de"}
 	if mod.set != want {
 		t.Errorf("settings = %+v, want %+v", mod.set, want)
 	}
@@ -256,7 +256,7 @@ func TestBuildView(t *testing.T) {
 	}
 
 	// Fahrenheit, English, no UV.
-	v = buildView(settings{Fahrenheit: true, Wind: windBft, Lang: "en"}, cur, pts, nil, now)
+	v = buildView(settings{Units: forecast.Units{Fahrenheit: true}, Wind: windBft, Lang: "en"}, cur, pts, nil, now)
 	if v.Temp != "46°" || v.FeelsLike != "feels like 41°" || v.UV != "" || v.Days[0].Label != "Today" || v.Days[1].Date != "Oct 14" {
 		t.Errorf("en/F view = %q %q %q %+v", v.Temp, v.FeelsLike, v.UV, v.Days[1])
 	}

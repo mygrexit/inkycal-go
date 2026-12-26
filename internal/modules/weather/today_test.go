@@ -63,7 +63,7 @@ func TestBuildDay(t *testing.T) {
 func TestHourLabel12h(t *testing.T) {
 	loc := testkit.Berlin(t)
 	for h, want := range map[int]string{0: "12am", 6: "6am", 12: "12pm", 17: "5pm"} {
-		if got := (settings{Hour12: true}).hourLabel(time.Date(2026, 10, 13, h, 0, 0, 0, loc)); got != want {
+		if got := (settings{Units: forecast.Units{Hour12: true}}).hourLabel(time.Date(2026, 10, 13, h, 0, 0, 0, loc)); got != want {
 			t.Errorf("%d → %s, want %s", h, got, want)
 		}
 	}

@@ -23,7 +23,7 @@ type Module struct {
 }
 
 // rawConfig mirrors the upstream keys. orientation, keep_history, font, chart_title,
-// weekly_title and icon_outline are accepted and ignored (see the package report).
+// weekly_title and icon_outline are accepted and ignored.
 type rawConfig struct {
 	forecast.Settings                   // upstream has api_key, latitude and longitude: OpenWeatherMap by coordinates
 	APIVersion        config.FlexString `json:"api_version"`
@@ -48,12 +48,14 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 		return nil, err
 	}
 	s := settings{
-		Fahrenheit: strings.EqualFold(strings.TrimSpace(rc.TempUnit), "fahrenheit"),
-		Wind:       parseWindUnit(rc.WindUnit),
-		Gusts:      rc.WindGusts.Or(true),
-		MinMax:     bool(rc.MinMaxAnnotations),
-		Hour12:     int(rc.HourFormat) == 12,
-		Lang:       lang,
+		Units: forecast.Units{
+			Fahrenheit: strings.EqualFold(strings.TrimSpace(rc.TempUnit), "fahrenheit"),
+			Hour12:     rc.HourFormat == 12,
+		},
+		Wind:   parseWindUnit(rc.WindUnit),
+		Gusts:  rc.WindGusts.Or(true),
+		MinMax: bool(rc.MinMaxAnnotations),
+		Lang:   lang,
 	}
 	return &Module{common: c, src: src, set: s}, nil
 })
