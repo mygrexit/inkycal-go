@@ -143,6 +143,36 @@ func TestPasteOnlyCopiesInk(t *testing.T) {
 	}
 }
 
+// A tile that sticks out over an edge is cut there, pixel by pixel in the right place.
+func TestPasteIsCutAtTheEdges(t *testing.T) {
+	src := NewCanvas(7, 5, FontDefault, 14)
+	for i := range src.W * src.H {
+		if i%3 == 0 {
+			src.Set(i%src.W, i/src.W, []Ink{InkBlack, InkColour}[i%2])
+		}
+	}
+	for _, at := range [][2]int{{3, 4}, {-2, -3}, {8, 9}, {-7, 0}, {10, 0}, {0, 12}, {0, -5}, {-3, 2}} {
+		for name, paste := range map[string]func(*Canvas){
+			"Paste":       func(c *Canvas) { c.Paste(src, at[0], at[1]) },
+			"PasteOpaque": func(c *Canvas) { c.PasteOpaque(src, at[0], at[1]) },
+		} {
+			dst := NewCanvas(10, 12, FontDefault, 14)
+			paste(dst)
+			for y := range dst.H {
+				for x := range dst.W {
+					var black, colour bool
+					if sx, sy := x-at[0], y-at[1]; sx >= 0 && sy >= 0 && sx < src.W && sy < src.H {
+						black, colour = src.InkAt(sx, sy)
+					}
+					if b, c := dst.InkAt(x, y); b != black || c != colour {
+						t.Fatalf("%s at %v: pixel %d,%d is %v/%v, want %v/%v", name, at, x, y, b, c, black, colour)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestZeroSizedBoxesDrawNothing(t *testing.T) {
 	c := NewCanvas(50, 50, FontDefault, 14)
 	c.Write(10, 10, 0, 20, "x", TextOpts{})
