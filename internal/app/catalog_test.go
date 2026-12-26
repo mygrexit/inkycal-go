@@ -85,3 +85,16 @@ func TestCatalogIsFriendly(t *testing.T) {
 		}
 	}
 }
+
+// Whatever a new tile cannot work without has the words for its button in the builder. A
+// place stands for its coordinates.
+func TestCatalogAsksForWhatIsRequired(t *testing.T) {
+	for _, m := range Catalog {
+		for _, f := range m.Fields {
+			required := f.Required && !f.Advanced && f.Default == nil || f.Kind == modules.KindPlace
+			if required != (f.Ask != "") {
+				t.Errorf("%s: %q needs an answer: %v, but Ask is %q", m.Name, f.Key, required, f.Ask)
+			}
+		}
+	}
+}

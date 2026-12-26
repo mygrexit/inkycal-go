@@ -34,6 +34,7 @@ type Field struct {
 	Key      string            `json:"key"`
 	Label    string            `json:"label"`
 	Help     string            `json:"help,omitempty"`
+	Ask      string            `json:"ask,omitempty"` // the button on a tile that cannot do without it
 	Kind     FieldKind         `json:"kind"`
 	Default  any               `json:"default,omitempty"`
 	Options  []any             `json:"options,omitempty"`

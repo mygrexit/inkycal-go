@@ -229,7 +229,7 @@ Name in settings.json: `Feeds`. Smallest size inside the margins: 120 × 40 px.
 
 | Setting | What it is | Values | Default |
 |---|---|---|---|
-| `feed_urls` | Feed addresses | a list of addresses | **required** |
+| `feed_urls` | Feed addresses. News pages often link them as RSS | a list of addresses | **required** |
 | `shuffle_feeds` | Shuffle | `true`, `false` | `true` |
 
 <!-- end -->
@@ -385,7 +385,7 @@ Name in settings.json: `Inkyimage`. Smallest size inside the margins: 40 × 40 p
 
 | Setting | What it is | Values | Default |
 |---|---|---|---|
-| `path` | File or URL | a text | **required** |
+| `path` | File or URL, e.g. /home/pi/pictures/cat.jpg | a text | **required** |
 | `palette` | Colours | `"bw"`: Black and white<br>`"bwr"`: With red<br>`"bwy"`: With yellow | `"bw"`; the builder starts with `"bwr"` |
 
 Under **More options** in the builder:
@@ -418,7 +418,7 @@ Name in settings.json: `Slideshow`. Smallest size inside the margins: 40 × 40 p
 
 | Setting | What it is | Values | Default |
 |---|---|---|---|
-| `path` | Folder | a text | **required** |
+| `path` | Folder, e.g. /home/pi/pictures | a text | **required** |
 | `interval` | Minutes per picture | a number | `1440` |
 | `palette` | Colours | `"bw"`: Black and white<br>`"bwr"`: With red<br>`"bwy"`: With yellow | `"bw"`; the builder starts with `"bwr"` |
 
@@ -455,7 +455,7 @@ Name in settings.json: `Inkyserver`. Smallest size inside the margins: 40 × 40 
 
 | Setting | What it is | Values | Default |
 |---|---|---|---|
-| `path` | URL | an address | **required** |
+| `path` | URL, e.g. http://192.168.0.10:3000/{width}x{height}.png | an address | **required** |
 | `palette` | Colours | `"bw"`: Black and white<br>`"bwr"`: With red<br>`"bwy"`: With yellow | `"bw"`; the builder starts with `"bwr"` |
 
 Under **More options** in the builder:

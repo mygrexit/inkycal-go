@@ -128,14 +128,14 @@ test("choosing Other… keeps the current value until something is typed", async
 
 test("question asks for the first thing a tile cannot do without", () => {
   const meta = { fields: [
-    { key: "location", kind: "place", label: "Place" },
+    { key: "location", kind: "place", ask: "Choose your town" },
     { key: "latitude", kind: "number", label: "Latitude", required: true },
-    { key: "api_key", kind: "secret", label: "API key", required: true, show_if: { key: "provider", values: ["owm"] } },
-    { key: "urls", kind: "url_list", label: "Feed addresses", required: true },
+    { key: "api_key", kind: "secret", ask: "Enter the API key", required: true, show_if: { key: "provider", values: ["owm"] } },
+    { key: "urls", kind: "url_list", ask: "Choose your news", required: true },
   ] };
   assert.deepEqual(question(meta, {}), { key: "location", text: "Choose your town" });
   assert.deepEqual(question(meta, { latitude: 1, provider: "owm" }), { key: "api_key", text: "Enter the API key" });
-  assert.deepEqual(question(meta, { latitude: 1 }), { key: "urls", text: "Add: Feed addresses" });
+  assert.deepEqual(question(meta, { latitude: 1 }), { key: "urls", text: "Choose your news" });
   assert.equal(question(meta, { latitude: 1, urls: "http://a.test" }), null);
   assert.equal(question(undefined, {}), null, "a module the builder does not know");
 });

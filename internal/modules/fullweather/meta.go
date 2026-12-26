@@ -9,7 +9,7 @@ var Meta = modules.Meta{
 	Name: "Fullweather", Title: "Weather (full)", Description: "Current conditions, a temperature and rain chart and a 5-day forecast.", Group: "weather",
 	MinW: 400, MinH: 80,
 	Fields: []modules.Field{
-		{Key: "location", Label: "Place", Help: "Type your town and pick it from the list", Kind: modules.KindPlace},
+		{Key: "location", Label: "Place", Help: "Type your town and pick it from the list", Ask: "Choose your town", Kind: modules.KindPlace},
 		forecast.ProviderField,
 		forecast.APIKeyField,
 		{Key: "latitude", Label: "Latitude", Kind: modules.KindNumber, Required: true, Advanced: true},

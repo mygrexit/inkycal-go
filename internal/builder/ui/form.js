@@ -72,8 +72,7 @@ export function missing(meta, values) {
 export function question(meta, values) {
   const key = meta && missing(meta, values)[0];
   if (!key) return null;
-  const { kind, label } = meta.fields.find(f => f.key === key);
-  return { key, text: { place: "Choose your town", secret: `Enter the ${label}`, multiline: "Write something" }[kind] || `Add: ${label}` };
+  return { key, text: meta.fields.find(f => f.key === key).ask };
 }
 
 // partition splits the visible fields into the essentials and "More options".

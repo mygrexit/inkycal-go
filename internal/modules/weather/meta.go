@@ -9,7 +9,7 @@ var Meta = modules.Meta{
 	Name: "Weather", Title: "Weather", Description: "Today: date, conditions, high/low, wind, sun times and a timeline.", Group: "weather",
 	MinW: 300, MinH: 60,
 	Fields: []modules.Field{
-		{Key: "location", Label: "Place", Help: "Type your town and pick it from the list", Kind: modules.KindPlace, Required: true},
+		{Key: "location", Label: "Place", Help: "Type your town and pick it from the list", Ask: "Choose your town", Kind: modules.KindPlace, Required: true},
 		forecast.ProviderField,
 		forecast.APIKeyField,
 		{Key: "latitude", Label: "Latitude", Kind: modules.KindNumber, Required: true, Advanced: true,
