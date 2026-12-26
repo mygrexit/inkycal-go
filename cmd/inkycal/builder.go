@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -64,11 +67,15 @@ func serveBuilder(ctx context.Context, settingsPath, stateDir, listen string, ou
 		return err
 	}
 	addr := ln.Addr().(*net.TCPAddr)
-	fmt.Fprintf(out, "inkycal builder — editing %s\n", settingsPath)
+	var hello strings.Builder
+	fmt.Fprintf(&hello, "inkycal builder — editing %s\n", settingsPath)
 	for _, host := range hosts(addr) {
-		fmt.Fprintf(out, "  open http://%s/#token=%s\n", net.JoinHostPort(host, fmt.Sprint(addr.Port)), srv.Token())
+		fmt.Fprintf(&hello, "  open http://%s/#token=%s\n", net.JoinHostPort(host, strconv.Itoa(addr.Port)), srv.Token())
 	}
-	fmt.Fprintln(out, "Ctrl+C to stop.")
+	hello.WriteString("Ctrl+C to stop.\n")
+	if _, err := io.WriteString(out, hello.String()); err != nil {
+		slog.Warn("cannot print the address of the builder", "err", err)
+	}
 	return serve(ctx, &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}, ln)
 }
 
