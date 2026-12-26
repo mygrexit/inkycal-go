@@ -12,9 +12,12 @@ import (
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func TestNewTickers(t *testing.T) {
@@ -115,8 +118,18 @@ func TestMakeRowRedOnlyForNegativeDay(t *testing.T) {
 const aaplJSON = `{"chart":{"result":[{"meta":{"currency":"USD","symbol":"AAPL","instrumentType":"EQUITY","regularMarketPrice":341.5,"shortName":"Apple Inc.","longName":"Apple Inc.","priceHint":2},
 "timestamp":[1,2,3,4],"indicators":{"quote":[{"close":[330.0,null,336.64,340.97]}]}}],"error":null}}`
 
+// chart decodes an answer of the chart endpoint.
+func chart(t *testing.T, body string) chartResponse {
+	t.Helper()
+	var r chartResponse
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
 func TestParseChart(t *testing.T) {
-	q, err := parseChart("AAPL", []byte(aaplJSON))
+	q, err := parseChart("AAPL", chart(t, aaplJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,13 +142,13 @@ func TestParseChart(t *testing.T) {
 	if q.Previous() != 336.64 {
 		t.Errorf("previous %v", q.Previous())
 	}
-	if _, err := parseChart("X", []byte(`{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found"}}}`)); err == nil || !strings.Contains(err.Error(), "Not Found") {
+	if _, err := parseChart("X", chart(t, `{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found"}}}`)); err == nil || !strings.Contains(err.Error(), "Not Found") {
 		t.Errorf("error not passed on: %v", err)
 	}
-	if _, err := parseChart("X", []byte(`{"chart":{"result":[{"meta":{},"indicators":{"quote":[{"close":[null]}]}}]}}`)); err == nil {
+	if _, err := parseChart("X", chart(t, `{"chart":{"result":[{"meta":{},"indicators":{"quote":[{"close":[null]}]}}]}}`)); err == nil {
 		t.Error("expected no-prices error")
 	}
-	noName, err := parseChart("EURUSD=X", []byte(`{"chart":{"result":[{"meta":{"currency":"USD","priceHint":4},"indicators":{"quote":[{"close":[1.1,1.2]}]}}]}}`))
+	noName, err := parseChart("EURUSD=X", chart(t, `{"chart":{"result":[{"meta":{"currency":"USD","priceHint":4},"indicators":{"quote":[{"close":[1.1,1.2]}]}}]}}`))
 	if err != nil || noName.Name != "EURUSD=X" || noName.Precision != 4 {
 		t.Errorf("fallbacks: %+v %v", noName, err)
 	}
@@ -316,7 +329,7 @@ func TestPictures(t *testing.T) {
 
 func TestReviewFixes(t *testing.T) {
 	// Yahoo leaves yesterday's close empty: its own day change wins over the closes.
-	body := []byte(`{"chart":{"result":[{"meta":{"currency":"GBp","regularMarketPrice":118.7,"regularMarketChangePercent":1.714,"priceHint":2},
+	body := chart(t, `{"chart":{"result":[{"meta":{"currency":"GBp","regularMarketPrice":118.7,"regularMarketChangePercent":1.714,"priceHint":2},
 		"indicators":{"quote":[{"close":[118.35,null,118.70]}]}}]}}`)
 	q, err := parseChart("VOD.L", body)
 	if err != nil {
@@ -348,5 +361,30 @@ func TestOneRowStillShowsATicker(t *testing.T) {
 	}
 	if black == 0 {
 		t.Error("first ticker symbol not drawn")
+	}
+}
+
+// The login page of a public Wi-Fi in place of an answer must not take the place of the
+// last prices, which are shown when the next update finds no network.
+func TestLastPricesSurviveAnUnreadableAnswer(t *testing.T) {
+	var status int
+	var body string
+	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		testkit.Reply(w, body)
+	}))
+	fetchApple := func() result { return fetchAll(t.Context(), fc, []string{"AAPL"})[0] }
+
+	status, body = http.StatusOK, aaplJSON
+	if r := fetchApple(); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	body = "<html>Please log in</html>"
+	if r := fetchApple(); problem.Classify(r.Err) != problem.BadResponse {
+		t.Errorf("a web page instead of prices: %v", r.Err)
+	}
+	status = http.StatusServiceUnavailable
+	if r := fetchApple(); r.Err != nil || !r.Stale || r.Quote.Price() != 341.5 {
+		t.Errorf("service down: %+v, want the last price", r)
 	}
 }

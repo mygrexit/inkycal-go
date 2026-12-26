@@ -2,14 +2,12 @@ package stocks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/url"
 
 	"inkycal/internal/fetch"
-	"inkycal/internal/problem"
 )
 
 // yahooBaseURL is a variable so tests can point it at an httptest server.
@@ -85,11 +83,7 @@ func chartURL(ticker string) string {
 
 // parseChart turns a chart response into a quote. Missing closes (holidays,
 // halted days) are skipped; the live price replaces the last close, as yfinance does.
-func parseChart(ticker string, body []byte) (quote, error) {
-	var r chartResponse
-	if err := json.Unmarshal(body, &r); err != nil {
-		return quote{}, problem.Mark(problem.BadResponse, fmt.Errorf("%s: invalid JSON: %w", ticker, err))
-	}
+func parseChart(ticker string, r chartResponse) (quote, error) {
 	if e := r.Chart.Error; e != nil {
 		return quote{}, fmt.Errorf("%s: %s: %s", ticker, e.Code, e.Description)
 	}
@@ -154,13 +148,14 @@ func fetchAll(ctx context.Context, fc *fetch.Client, tickers []string) []result 
 	for i, t := range tickers {
 		go func() {
 			defer func() { done <- struct{}{} }()
-			res, err := fc.Get(ctx, chartURL(t), nil)
+			var answer chartResponse
+			stale, err := fc.GetJSON(ctx, chartURL(t), nil, &answer)
 			if err != nil {
 				out[i].Err = err
 				return
 			}
-			out[i].Stale = res.Stale
-			out[i].Quote, out[i].Err = parseChart(t, res.Body)
+			out[i].Stale = stale
+			out[i].Quote, out[i].Err = parseChart(t, answer)
 		}()
 	}
 	for range tickers {
