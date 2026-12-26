@@ -8,15 +8,15 @@ import (
 
 const defaultTemp = 0x14 // 20 °C, used if the sensor can't be read
 
-// EPD12in48V2 drives the current black/white/red 12.48" panel (Python:
+// epd12in48V2 drives the current black/white/red 12.48" panel (Python:
 // epd_12_in_48_colour_V2). It alone can be prepared ahead of the refresh.
-type EPD12in48V2 struct{ *panel12 }
+type epd12in48V2 struct{ *panel12 }
 
-var _ Preparer = (*EPD12in48V2)(nil)
+var _ Preparer = (*epd12in48V2)(nil)
 
-// NewEPD12in48V2 creates the driver; sleep is time.Sleep in production and a fake in tests.
-func NewEPD12in48V2(bus Bus12, sleep func(time.Duration)) Display {
-	e := &EPD12in48V2{newPanel12(bus, sleep, true)}
+// newEPD12in48V2 creates the driver; sleep is time.Sleep in production and a fake in tests.
+func newEPD12in48V2(bus Bus12, sleep func(time.Duration)) Display {
+	e := &epd12in48V2{newPanel12(bus, sleep, true)}
 	e.initSeq = func() error {
 		if err := e.cmds(slices.Concat(panelSetting12(0x0F, 0x03), booster12, resolution12, []op12{
 			{All, 0x15, []byte{0x20}},       // DUSPI
@@ -35,7 +35,7 @@ func NewEPD12in48V2(bus Bus12, sleep func(time.Duration)) Display {
 }
 
 // setTemperature reads M1's sensor and hands the value to all four controllers.
-func (e *EPD12in48V2) setTemperature() error {
+func (e *epd12in48V2) setTemperature() error {
 	if err := e.cmd(M1, 0x40); err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (e *EPD12in48V2) setTemperature() error {
 
 // Prepare wakes and initialises the panel ahead of Show or Clear, so that work
 // can overlap the module fetch. Not safe for concurrent use with Show or Clear.
-func (e *EPD12in48V2) Prepare() error {
+func (e *epd12in48V2) Prepare() error {
 	if err := e.init(); err != nil {
 		e.bus.Close()
 		return err
@@ -65,7 +65,7 @@ func (e *EPD12in48V2) Prepare() error {
 }
 
 // Release puts a prepared panel back into deep sleep when nothing is shown.
-func (e *EPD12in48V2) Release() error {
+func (e *epd12in48V2) Release() error {
 	if !e.ready {
 		return nil
 	}

@@ -66,7 +66,7 @@ func newRig(m model, p *pauses, f fault) rig {
 		return rig{d, bus.take}
 	case onIT8951:
 		bus := &fakeIT8951{panelW: m.w, panelH: m.h, lut: "M841", pauses: p, fault: f}
-		d := NewIT8951(bus, sleep, m.w, m.h, newDriver.mirror, "1.48")
+		d := newIT8951(bus, sleep, m.w, m.h, newDriver.mirror, "1.48")
 		if f.busy {
 			d.ReadyTimeout = 50 * time.Millisecond
 		}
@@ -76,7 +76,7 @@ func newRig(m model, p *pauses, f fault) rig {
 }
 
 func base12(d Display) *panel12 {
-	if v2, ok := d.(*EPD12in48V2); ok {
+	if v2, ok := d.(*epd12in48V2); ok {
 		return v2.panel12
 	}
 	return d.(*panel12)
@@ -96,7 +96,7 @@ func eachPanel(t *testing.T, test func(t *testing.T, m model)) {
 }
 
 // blackOnly: the driver shows red as black. epd5in83b_V2 does so although its panel is
-// sold with red, see NewEPD5in83bV2.
+// sold with red, see newEPD5in83bV2.
 func blackOnly(m model) bool { return m.inks == bw || m.code == "epd5in83b_V2" }
 
 func modelOf(t *testing.T, code string) model {

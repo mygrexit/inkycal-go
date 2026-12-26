@@ -64,7 +64,7 @@ func TestImageFileWritesPortraitCanvas(t *testing.T) {
 
 func TestImageFileClearEndsWhite(t *testing.T) {
 	dir := t.TempDir()
-	d := NewImageFile(dir, 800, 480)
+	d := newImageFile(dir, 800, 480)
 	if err := d.Clear(1); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestPNGDisplay(t *testing.T) {
 func TestPicturesAreReadableByOthers(t *testing.T) {
 	dir := t.TempDir()
 	f := plainFrame(modelOf(t, "epd_7_in_5_v2"), 0xFF, 0)
-	err := errors.Join(NewPNG(filepath.Join(dir, "preview.png"), 800, 480).Show(f), NewImageFile(dir, 800, 480).Show(f))
+	err := errors.Join(NewPNG(filepath.Join(dir, "preview.png"), 800, 480).Show(f), newImageFile(dir, 800, 480).Show(f))
 	if err != nil {
 		t.Fatal(err)
 	}

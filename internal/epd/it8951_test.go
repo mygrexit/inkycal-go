@@ -165,7 +165,7 @@ func TestIT8951Sequence(t *testing.T) {
 			w, h := m.w, m.h
 			bus := &fakeIT8951{panelW: w, panelH: h, lut: "M841_TFA5210", vcomReg: 1500}
 			var slept time.Duration
-			d := NewIT8951(bus, func(d time.Duration) { slept += d }, w, h, m.driver.(onIT8951).mirror, "1.48")
+			d := newIT8951(bus, func(d time.Duration) { slept += d }, w, h, m.driver.(onIT8951).mirror, "1.48")
 			f := patternFrame(w, h)
 			if err := d.Show(f); err != nil {
 				t.Fatal(err)
@@ -183,7 +183,7 @@ func TestIT8951Sequence(t *testing.T) {
 
 func TestIT8951SkipsVCOMWhenEqual(t *testing.T) {
 	bus := &fakeIT8951{panelW: 1200, panelH: 825, lut: "M841", vcomReg: 2000}
-	d := NewIT8951(bus, noSleep, 1200, 825, false, "")
+	d := newIT8951(bus, noSleep, 1200, 825, false, "")
 	if err := d.Show(patternFrame(1200, 825)); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestIT8951SkipsVCOMWhenEqual(t *testing.T) {
 }
 
 func TestIT8951RedIsDarkGrey(t *testing.T) {
-	d := NewIT8951(&fakeIT8951{}, noSleep, 1200, 825, false, "")
+	d := newIT8951(&fakeIT8951{}, noSleep, 1200, 825, false, "")
 	stride := (1200 + 7) / 8
 	f := render.Frame{W: 1200, H: 825, Black: bytes.Repeat([]byte{0xFF}, stride*825), Red: make([]byte, stride*825)}
 	f.Black[0] = 0x7F // (0,0) black
@@ -206,7 +206,7 @@ func TestIT8951RedIsDarkGrey(t *testing.T) {
 
 func TestIT8951FourByteAlign(t *testing.T) {
 	bus := &fakeIT8951{panelW: 1448, panelH: 1072, lut: "M641", vcomReg: 2000}
-	d := NewIT8951(bus, noSleep, 1200, 825, false, "") // 1200x825 BMP on a 6" HD panel
+	d := newIT8951(bus, noSleep, 1200, 825, false, "") // 1200x825 BMP on a 6" HD panel
 	if err := d.Show(patternFrame(1200, 825)); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestParseVCOM(t *testing.T) {
 		t.Error("parseVCOM(abc) accepted")
 	}
 	for _, vcom := range []string{"junk", ""} {
-		if d := NewIT8951(&fakeIT8951{}, nil, 1872, 1404, false, vcom); d.vcom != 2000 {
+		if d := newIT8951(&fakeIT8951{}, nil, 1872, 1404, false, vcom); d.vcom != 2000 {
 			t.Errorf("vcom %q → %d, want default 2000", vcom, d.vcom)
 		}
 	}
@@ -237,7 +237,7 @@ func TestParseVCOM(t *testing.T) {
 // A HAT without a panel answers with nonsense: stop, and leave the bus closed.
 func TestIT8951ClosesWithoutAPanel(t *testing.T) {
 	bus := &fakeIT8951{} // panel reports 0x0
-	if err := NewIT8951(bus, noSleep, 1200, 825, false, "").Show(patternFrame(1200, 825)); err == nil {
+	if err := newIT8951(bus, noSleep, 1200, 825, false, "").Show(patternFrame(1200, 825)); err == nil {
 		t.Error("no error")
 	}
 	if bus.ops[len(bus.ops)-1] != "close" {
@@ -247,7 +247,7 @@ func TestIT8951ClosesWithoutAPanel(t *testing.T) {
 
 func TestIT8951ClearCycles(t *testing.T) {
 	bus := &fakeIT8951{panelW: 1200, panelH: 825, vcomReg: 2000}
-	d := NewIT8951(bus, noSleep, 1200, 825, false, "")
+	d := newIT8951(bus, noSleep, 1200, 825, false, "")
 	if err := d.Clear(2); err != nil {
 		t.Fatal(err)
 	}

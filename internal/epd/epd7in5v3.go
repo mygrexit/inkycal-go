@@ -31,17 +31,17 @@ var (
 	}
 )
 
-// NewEPD7in5V3 creates the epd_7_in_5_v3 driver; sleep is time.Sleep in production.
-func NewEPD7in5V3(bus Bus, sleep func(time.Duration)) Display {
-	return newEPD7in5V3(bus, sleep, epd75V3BW)
+// newEPD7in5V3 creates the epd_7_in_5_v3 driver; sleep is time.Sleep in production.
+func newEPD7in5V3(bus Bus, sleep func(time.Duration)) Display {
+	return panel7in5HD(bus, sleep, epd75V3BW)
 }
 
-// NewEPD7in5V3Colour creates the epd_7_in_5_v3_colour driver.
-func NewEPD7in5V3Colour(bus Bus, sleep func(time.Duration)) Display {
-	return newEPD7in5V3(bus, sleep, epd75V3Colour)
+// newEPD7in5V3Colour creates the epd_7_in_5_v3_colour driver.
+func newEPD7in5V3Colour(bus Bus, sleep func(time.Duration)) Display {
+	return panel7in5HD(bus, sleep, epd75V3Colour)
 }
 
-func newEPD7in5V3(bus Bus, sleep func(time.Duration), v epd75V3Variant) *panel {
+func panel7in5HD(bus Bus, sleep func(time.Duration), v epd75V3Variant) *panel {
 	e := newPanel(bus, sleep, 880, 528)
 	e.colour, e.resetLow = v.colour, v.resetLow
 	// BUSY high = busy, then 200 ms (upstream polls without delay; 10 ms here).

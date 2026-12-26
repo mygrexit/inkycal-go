@@ -33,8 +33,8 @@ var (
 	}
 )
 
-// NewEPD4in2 drives the Waveshare 4.2" black/white panel (Python: epd_4_in_2).
-func NewEPD4in2(bus Bus, sleep func(time.Duration)) Display {
+// newEPD4in2 drives the Waveshare 4.2" black/white panel (Python: epd_4_in_2).
+func newEPD4in2(bus Bus, sleep func(time.Duration)) Display {
 	e := newPanel(bus, sleep, 400, 300)
 	e.poll71, e.pollStep, e.resetLow = true, 100*time.Millisecond, 10*time.Millisecond
 	e.initSeq = func() error {
@@ -76,8 +76,8 @@ func NewEPD4in2(bus Bus, sleep func(time.Duration)) Display {
 	return e
 }
 
-// NewEPD4in2Colour drives the Waveshare 4.2" black/white/red panel (Python: epd_4_in_2_colour).
-func NewEPD4in2Colour(bus Bus, sleep func(time.Duration)) Display {
+// newEPD4in2Colour drives the Waveshare 4.2" black/white/red panel (Python: epd_4_in_2_colour).
+func newEPD4in2Colour(bus Bus, sleep func(time.Duration)) Display {
 	e := newPanel(bus, sleep, 400, 300)
 	e.colour, e.pollStep, e.resetLow = true, 100*time.Millisecond, 5*time.Millisecond
 	e.initSeq = func() error {

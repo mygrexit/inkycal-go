@@ -31,8 +31,8 @@ func initUC8179(e *panel, booster []byte, panelSetting, vcom byte) func() error 
 	}
 }
 
-// NewEPD5in83V2 drives the Waveshare 5.83" V2 black/white panel (Python: epd_5_in_83_V2).
-func NewEPD5in83V2(bus Bus, sleep func(time.Duration)) Display {
+// newEPD5in83V2 drives the Waveshare 5.83" V2 black/white panel (Python: epd_5_in_83_V2).
+func newEPD5in83V2(bus Bus, sleep func(time.Duration)) Display {
 	e := newPanel(bus, sleep, 648, 480)
 	e.pollStep, e.resetLow, e.sleepWait = 20*time.Millisecond, 2*time.Millisecond, 2*time.Second
 	e.initSeq = initUC8179(e, nil, 0x1F, 0x10)
@@ -50,12 +50,12 @@ func NewEPD5in83V2(bus Bus, sleep func(time.Duration)) Display {
 	return e
 }
 
-// NewEPD5in83bV2 drives the Waveshare 5.83" V2 black/white/red panel under upstream's
+// newEPD5in83bV2 drives the Waveshare 5.83" V2 black/white/red panel under upstream's
 // model name epd5in83b_V2. Upstream's display.py treats it as black/white (no
 // "colour" in the name) and then crashes, because the driver's display() needs a
 // red buffer. Here it is a black/white panel as upstream intends: red content is
 // merged into black and the red plane is sent empty.
-func NewEPD5in83bV2(bus Bus, sleep func(time.Duration)) Display {
+func newEPD5in83bV2(bus Bus, sleep func(time.Duration)) Display {
 	e := newPanel(bus, sleep, 648, 480)
 	e.poll71, e.pollStep, e.resetLow, e.sleepWait = true, 200*time.Millisecond, 1*time.Millisecond, 2*time.Second
 	e.initSeq = initUC8179(e, nil, 0x0F, 0x11)

@@ -5,9 +5,9 @@ import "time"
 // The 7.5" V2 panels, 800x480 (UC8179): epd_7_in_5_v2 (b/w) and epd_7_in_5_v2_colour
 // (b/w/red). One controller, but upstream drives them with different sequences.
 
-// NewEPD7in5V2 creates the epd_7_in_5_v2 driver; sleep is time.Sleep in production.
+// newEPD7in5V2 creates the epd_7_in_5_v2 driver; sleep is time.Sleep in production.
 // It has a booster soft start, and only the new-data RAM (0x13) is written.
-func NewEPD7in5V2(bus Bus, sleep func(time.Duration)) Display {
+func newEPD7in5V2(bus Bus, sleep func(time.Duration)) Display {
 	e := newPanel(bus, sleep, 800, 480)
 	e.resetHigh, e.resetLow, e.sleepWait = 20*time.Millisecond, 2*time.Millisecond, 2*time.Second
 	// status query 0x71 before every BUSY read (BUSY low = busy), 20 ms tail
@@ -24,8 +24,8 @@ func NewEPD7in5V2(bus Bus, sleep func(time.Duration)) Display {
 	return e
 }
 
-// NewEPD7in5V2Colour creates the epd_7_in_5_v2_colour driver.
-func NewEPD7in5V2Colour(bus Bus, sleep func(time.Duration)) Display {
+// newEPD7in5V2Colour creates the epd_7_in_5_v2_colour driver.
+func newEPD7in5V2Colour(bus Bus, sleep func(time.Duration)) Display {
 	e := newPanel(bus, sleep, 800, 480)
 	e.colour, e.resetLow, e.sleepWait = true, 4*time.Millisecond, 2*time.Second
 	e.poll71, e.pollStep, e.busyTail = true, 10*time.Millisecond, 200*time.Millisecond

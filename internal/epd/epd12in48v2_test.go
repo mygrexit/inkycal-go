@@ -56,7 +56,7 @@ func TestEPD12in48SplitsFrameIntoFourParts(t *testing.T) {
 func TestEPD12in48RejectsImplausibleTemperature(t *testing.T) {
 	for raw, want := range map[byte]string{0x7F: "14", 0x37: "14", 0x17: "17", 0x00: "14"} {
 		bus := &traceBus12{temp: raw}
-		if err := NewEPD12in48V2(bus, noSleep).Show(testFrame12()); err != nil {
+		if err := newEPD12in48V2(bus, noSleep).Show(testFrame12()); err != nil {
 			t.Fatal(err)
 		}
 		ops := bus.take()

@@ -37,19 +37,19 @@ func (p *pngDisplay) Show(f render.Frame) error {
 // black/white canvas with the colour band pasted in pure red (models without "colour"),
 // in portrait as Inkycal renders it (getbuffer does not rotate here).
 
-// ImageFile writes frames like upstream's image_file drivers.
-type ImageFile struct {
+// imageFile writes frames like upstream's image_file drivers.
+type imageFile struct {
 	dir  string
 	w, h int
 }
 
-// NewImageFile writes into dir ("" = the working directory, like upstream).
-func NewImageFile(dir string, w, h int) *ImageFile { return &ImageFile{dir: dir, w: w, h: h} }
+// newImageFile writes into dir ("" = the working directory, like upstream).
+func newImageFile(dir string, w, h int) *imageFile { return &imageFile{dir: dir, w: w, h: h} }
 
-func (d *ImageFile) Size() (int, int) { return d.w, d.h }
+func (d *imageFile) Size() (int, int) { return d.w, d.h }
 
 // Show writes getbuffer_image.png and display_image.png (the same portrait image).
-func (d *ImageFile) Show(f render.Frame) error {
+func (d *imageFile) Show(f render.Frame) error {
 	if err := checkFrame(f, d.w, d.h); err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (d *ImageFile) Show(f render.Frame) error {
 }
 
 // Clear mirrors calibrate() for a model without colour: black, white per cycle.
-func (d *ImageFile) Clear(cycles int) error {
+func (d *imageFile) Clear(cycles int) error {
 	stride := (d.w + 7) / 8
 	black := render.Frame{W: d.w, H: d.h, Black: make([]byte, stride*d.h), Red: make([]byte, stride*d.h)}
 	white := render.Frame{W: d.w, H: d.h, Black: filled(stride*d.h, 0xFF), Red: black.Red}

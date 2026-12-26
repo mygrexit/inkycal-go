@@ -36,25 +36,25 @@ const (
 )
 
 // models are all supported displays. epd5in83b_V2 takes a colour picture but drives its
-// panel in black and white, see NewEPD5in83bV2.
+// panel in black and white, see newEPD5in83bV2.
 var models = []model{
-	{"epd_4_in_2", "Waveshare 4.2″", 4.2, bw, 400, 300, "", onHAT(NewEPD4in2)},
-	{"epd_4_in_2_colour", "Waveshare 4.2″ (B/C)", 4.2, bwr, 400, 300, "Colour models print red (B) or yellow (C): pick yours under Theme.", onHAT(NewEPD4in2Colour)},
-	{"epd_5_in_83", "Waveshare 5.83″ V1", 5.83, bw, 600, 448, hint5in83V1, onHAT(NewEPD5in83)},
-	{"epd_5_in_83_colour", "Waveshare 5.83″ V1 (B/C)", 5.83, bwr, 600, 448, hint5in83V1, onHAT(NewEPD5in83Colour)},
-	{"epd_5_in_83_V2", "Waveshare 5.83″ V2", 5.83, bw, 648, 480, hint5in83V2, onHAT(NewEPD5in83V2)},
-	{"epd5in83b_V2", "Waveshare 5.83″ V2 (B)", 5.83, bwr, 648, 480, hint5in83V2, onHAT(NewEPD5in83bV2)},
-	{"epd_7_in_5", "Waveshare 7.5″ V1", 7.5, bw, 640, 384, "The first 7.5″ panel: 640 × 384 pixels.", onHAT(NewEPD7in5)},
-	{"epd_7_in_5_colour", "Waveshare 7.5″ V1 (B/C)", 7.5, bwr, 640, 384, "The first 7.5″ panel: 640 × 384 pixels. Red (B) or yellow (C).", onHAT(NewEPD7in5Colour)},
-	{"epd_7_in_5_v2", "Waveshare 7.5″ V2", 7.5, bw, 800, 480, hint7in5V2, onHAT(NewEPD7in5V2)},
-	{"epd_7_in_5_v2_colour", "Waveshare 7.5″ V2 (B)", 7.5, bwr, 800, 480, hint7in5V2, onHAT(NewEPD7in5V2Colour)},
-	{"epd_7_in_5_v3", "Waveshare 7.5″ HD", 7.5, bw, 880, 528, hint7in5HD, onHAT(NewEPD7in5V3)},
-	{"epd_7_in_5_v3_colour", "Waveshare 7.5″ HD (B)", 7.5, bwr, 880, 528, hint7in5HD, onHAT(NewEPD7in5V3Colour)},
-	{"epd_12_in_48", "Waveshare 12.48″", 12.48, bw, w12, h12, "", onHAT12(NewEPD12in48)},
-	{"epd_12_in_48_colour", "Waveshare 12.48″ V1 (B)", 12.48, bwr, w12, h12, "Older colour version; the current one is V2.", onHAT12(NewEPD12in48Colour)},
-	{"epd_12_in_48_colour_V2", "Waveshare 12.48″ V2", 12.48, bwr, w12, h12, "Current colour version (sticker on the back says V2).", onHAT12(NewEPD12in48V2)},
-	{"epd_13_in_3", "Waveshare 13.3″ (K)", 13.3, bw, 960, 680, "", onHAT(NewEPD13in3)},
-	{"epd_13_in_3_colour", "Waveshare 13.3″ (B)", 13.3, bwr, 960, 680, "", onHAT(NewEPD13in3Colour)},
+	{"epd_4_in_2", "Waveshare 4.2″", 4.2, bw, 400, 300, "", onHAT(newEPD4in2)},
+	{"epd_4_in_2_colour", "Waveshare 4.2″ (B/C)", 4.2, bwr, 400, 300, "Colour models print red (B) or yellow (C): pick yours under Theme.", onHAT(newEPD4in2Colour)},
+	{"epd_5_in_83", "Waveshare 5.83″ V1", 5.83, bw, 600, 448, hint5in83V1, onHAT(newEPD5in83)},
+	{"epd_5_in_83_colour", "Waveshare 5.83″ V1 (B/C)", 5.83, bwr, 600, 448, hint5in83V1, onHAT(newEPD5in83Colour)},
+	{"epd_5_in_83_V2", "Waveshare 5.83″ V2", 5.83, bw, 648, 480, hint5in83V2, onHAT(newEPD5in83V2)},
+	{"epd5in83b_V2", "Waveshare 5.83″ V2 (B)", 5.83, bwr, 648, 480, hint5in83V2, onHAT(newEPD5in83bV2)},
+	{"epd_7_in_5", "Waveshare 7.5″ V1", 7.5, bw, 640, 384, "The first 7.5″ panel: 640 × 384 pixels.", onHAT(newEPD7in5)},
+	{"epd_7_in_5_colour", "Waveshare 7.5″ V1 (B/C)", 7.5, bwr, 640, 384, "The first 7.5″ panel: 640 × 384 pixels. Red (B) or yellow (C).", onHAT(newEPD7in5Colour)},
+	{"epd_7_in_5_v2", "Waveshare 7.5″ V2", 7.5, bw, 800, 480, hint7in5V2, onHAT(newEPD7in5V2)},
+	{"epd_7_in_5_v2_colour", "Waveshare 7.5″ V2 (B)", 7.5, bwr, 800, 480, hint7in5V2, onHAT(newEPD7in5V2Colour)},
+	{"epd_7_in_5_v3", "Waveshare 7.5″ HD", 7.5, bw, 880, 528, hint7in5HD, onHAT(newEPD7in5V3)},
+	{"epd_7_in_5_v3_colour", "Waveshare 7.5″ HD (B)", 7.5, bwr, 880, 528, hint7in5HD, onHAT(newEPD7in5V3Colour)},
+	{"epd_12_in_48", "Waveshare 12.48″", 12.48, bw, w12, h12, "", onHAT12(newEPD12in48)},
+	{"epd_12_in_48_colour", "Waveshare 12.48″ V1 (B)", 12.48, bwr, w12, h12, "Older colour version; the current one is V2.", onHAT12(newEPD12in48Colour)},
+	{"epd_12_in_48_colour_V2", "Waveshare 12.48″ V2", 12.48, bwr, w12, h12, "Current colour version (sticker on the back says V2).", onHAT12(newEPD12in48V2)},
+	{"epd_13_in_3", "Waveshare 13.3″ (K)", 13.3, bw, 960, 680, "", onHAT(newEPD13in3)},
+	{"epd_13_in_3_colour", "Waveshare 13.3″ (B)", 13.3, bwr, 960, 680, "", onHAT(newEPD13in3Colour)},
 	{"7_in_8", "Waveshare 7.8″ IT8951 HAT", 7.8, gray16, 1872, 1404, hintIT8951, onIT8951{}},
 	{"9_in_7", "Waveshare 9.7″ IT8951 HAT", 9.7, gray16, 1200, 825, hintIT8951, onIT8951{}},
 	{"10_in_3", "Waveshare 10.3″ IT8951 HAT", 10.3, gray16, 1872, 1404, hintIT8951, onIT8951{mirror: true}},
@@ -96,10 +96,10 @@ func (d onIT8951) open(m model, vcom string) (Display, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewIT8951(bus, time.Sleep, m.w, m.h, d.mirror, vcom), nil
+	return newIT8951(bus, time.Sleep, m.w, m.h, d.mirror, vcom), nil
 }
 
-func (toFiles) open(m model, _ string) (Display, error) { return NewImageFile("", m.w, m.h), nil }
+func (toFiles) open(m model, _ string) (Display, error) { return newImageFile("", m.w, m.h), nil }
 
 func find(code string) (model, bool) {
 	i := slices.IndexFunc(models, func(m model) bool { return m.code == code })

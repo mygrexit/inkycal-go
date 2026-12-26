@@ -6,13 +6,13 @@ import "time"
 // (upstream epd_7_in_5 and epd_7_in_5_colour, 640x384) and the 5.83" V1
 // (epd5in83.go), whose upstream drivers differ only in size and one flash-mode byte.
 
-// NewEPD7in5 creates the epd_7_in_5 driver; sleep is time.Sleep in production.
-func NewEPD7in5(bus Bus, sleep func(time.Duration)) Display {
+// newEPD7in5 creates the epd_7_in_5 driver; sleep is time.Sleep in production.
+func newEPD7in5(bus Bus, sleep func(time.Duration)) Display {
 	return newUC8159(bus, sleep, 640, 384, false, nil)
 }
 
-// NewEPD7in5Colour creates the epd_7_in_5_colour driver.
-func NewEPD7in5Colour(bus Bus, sleep func(time.Duration)) Display {
+// newEPD7in5Colour creates the epd_7_in_5_colour driver.
+func newEPD7in5Colour(bus Bus, sleep func(time.Duration)) Display {
 	return newUC8159(bus, sleep, 640, 384, true, []byte{0x03})
 }
 

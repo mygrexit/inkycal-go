@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// NewEPD12in48 creates the black/white 12.48" driver (Python: epd_12_in_48); sleep is
+// newEPD12in48 creates the black/white 12.48" driver (Python: epd_12_in_48); sleep is
 // time.Sleep in production.
-func NewEPD12in48(bus Bus12, sleep func(time.Duration)) Display {
+func newEPD12in48(bus Bus12, sleep func(time.Duration)) Display {
 	e := newPanel12(bus, sleep, false)
 	e.initSeq = func() error {
 		if err := e.cmds(slices.Concat(panelSetting12(0x1F, 0x13), booster12, resolution12, []op12{
@@ -32,9 +32,9 @@ func NewEPD12in48(bus Bus12, sleep func(time.Duration)) Display {
 	return e
 }
 
-// NewEPD12in48Colour creates the first black/white/red 12.48" driver (Python:
+// newEPD12in48Colour creates the first black/white/red 12.48" driver (Python:
 // epd_12_in_48_colour); its panel is sold as V1.
-func NewEPD12in48Colour(bus Bus12, sleep func(time.Duration)) Display {
+func newEPD12in48Colour(bus Bus12, sleep func(time.Duration)) Display {
 	e := newPanel12(bus, sleep, true)
 	e.asksM2Twice = true
 	e.initSeq = func() error {
