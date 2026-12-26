@@ -66,17 +66,32 @@ func (c *Canvas) Fit(s string, st Style, maxW int) string {
 	if c.Advance(s, st) <= maxW {
 		return s
 	}
+	face := c.face(st.Font, st.Size)
+	dots := font.MeasureString(face, "…")
 	r := []rune(s)
-	for n := len(r) - 1; n > 0; n-- {
-		t := string(r[:n])
-		for len(t) > 0 && t[len(t)-1] == ' ' {
-			t = t[:len(t)-1]
+	cut := -1 // r[:cut] is the longest beginning that fits with "…"; it never ends in a space
+	// One pass over the widths of all beginnings (added up as MeasureString does):
+	// measuring every cut anew takes minutes for a long text without spaces.
+	var w fixed.Int26_6
+	for i := range len(r) - 1 {
+		if i > 0 {
+			w += face.Kern(r[i-1], r[i])
 		}
-		if t += "…"; c.Advance(t, st) <= maxW {
-			return t
+		adv, _ := face.GlyphAdvance(r[i])
+		w += adv
+		switch {
+		case r[i] != ' ':
+			if (w + face.Kern(r[i], '…') + dots).Ceil() <= maxW {
+				cut = i + 1
+			}
+		case i == 0 && dots.Ceil() <= maxW:
+			cut = 0
 		}
 	}
-	return ""
+	if cut < 0 {
+		return ""
+	}
+	return string(r[:cut]) + "…"
 }
 
 // FillRect paints the rectangle x..x+w-1, y..y+h-1.
