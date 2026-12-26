@@ -3,7 +3,6 @@ package forecasttest
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,6 +10,8 @@ import (
 
 	"inkycal/internal/fetch"
 	"inkycal/internal/fetch/fetchtest"
+	"inkycal/internal/testkit"
+	"inkycal/internal/timefmt"
 )
 
 // OWM answers OpenWeatherMap's /weather and /forecast with these bodies.
@@ -22,9 +23,9 @@ func OWM(t testing.TB, currentBody, forecastBody string) *fetch.Client {
 		}
 		switch r.URL.Path {
 		case "/data/2.5/weather":
-			io.WriteString(w, currentBody)
+			testkit.Reply(w, currentBody)
 		case "/data/2.5/forecast":
-			io.WriteString(w, forecastBody)
+			testkit.Reply(w, forecastBody)
 		default:
 			http.NotFound(w, r)
 		}
@@ -57,10 +58,10 @@ func OpenMeteo(start time.Time, hours int) string {
 		codes, precip = append(codes, code), append(precip, p)
 		wind, gust, isDay = append(wind, "2.0"), append(gust, "5.5"), append(isDay, "1")
 	}
-	day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, start.Location())
-	for d := 0; !day.AddDate(0, 0, d).After(start.Add(time.Duration(hours) * time.Hour)); d++ {
-		rises = append(rises, fmt.Sprint(day.AddDate(0, 0, d).Add(7*time.Hour+40*time.Minute).Unix()))
-		sets = append(sets, fmt.Sprint(day.AddDate(0, 0, d).Add(18*time.Hour+30*time.Minute).Unix()))
+	end := start.Add(time.Duration(hours) * time.Hour)
+	for day := timefmt.Day(start, 0); !day.After(end); day = timefmt.Day(day, 1) {
+		rises = append(rises, fmt.Sprint(day.Add(7*time.Hour+40*time.Minute).Unix()))
+		sets = append(sets, fmt.Sprint(day.Add(18*time.Hour+30*time.Minute).Unix()))
 	}
 	j := func(s []string) string { return "[" + strings.Join(s, ",") + "]" }
 	return fmt.Sprintf(`{"current":{"time":%d,"temperature_2m":4.2,"relative_humidity_2m":81,"apparent_temperature":1.5,"is_day":1,"weather_code":61,"wind_speed_10m":3.1,"wind_gusts_10m":7.9,"uv_index":3.4},

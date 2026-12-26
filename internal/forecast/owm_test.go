@@ -1,9 +1,7 @@
 package forecast
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -57,7 +55,7 @@ func TestFetchCurrentUsesGust(t *testing.T) {
 	sunset := time.Date(2026, 10, 10, 18, 45, 0, 0, loc)
 	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("04d", "7.9", sunrise, sunset), `{"list":[]}`)
 
-	cur, stale, err := getCurrent(context.Background(), fc, owm{apiKey: "k", place: "Berlin"}.url("weather"), loc)
+	cur, stale, err := getCurrent(t.Context(), fc, owm{apiKey: "k", place: "Berlin"}.url("weather"), loc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +78,7 @@ func TestFetchCurrentFallsBackToSpeed(t *testing.T) {
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("01d", "", now, now), `{"list":[]}`)
 
-	cur, _, err := getCurrent(context.Background(), fc, owm{apiKey: "k", place: "Berlin"}.url("weather"), loc)
+	cur, _, err := getCurrent(t.Context(), fc, owm{apiKey: "k", place: "Berlin"}.url("weather"), loc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +94,7 @@ func TestFetchForecastSkipsEntriesWithoutWeather(t *testing.T) {
 		t1.Unix(), t1.Add(3*time.Hour).Unix())
 	fc := forecasttest.OWM(t, `{}`, body)
 
-	points, _, err := getForecast(context.Background(), fc, owm{apiKey: "k", place: "Berlin"}.url("forecast"), loc)
+	points, _, err := getForecast(t.Context(), fc, owm{apiKey: "k", place: "Berlin"}.url("forecast"), loc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,12 +114,12 @@ func TestOWMReport(t *testing.T) {
 	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/data/2.5/weather":
-			io.WriteString(w, `{"weather":[{"icon":"13d","description":"light snow"}],"main":{"temp":-1,"feels_like":-4.5},"sys":{"sunrise":0,"sunset":0}}`)
+			testkit.Reply(w, `{"weather":[{"icon":"13d","description":"light snow"}],"main":{"temp":-1,"feels_like":-4.5},"sys":{"sunrise":0,"sunset":0}}`)
 		case "/data/2.5/forecast":
-			fmt.Fprintf(w, `{"list":[{"dt":%d,"main":{"temp":3},"weather":[{"icon":"13d"}],"wind":{"speed":2,"gust":5.5},"rain":{"3h":0.5},"snow":{"3h":1.25}},`+
-				`{"dt":%d,"main":{"temp":4},"weather":[{"icon":"03d"}],"wind":{"speed":2}}]}`, t1.Unix(), t1.Add(3*time.Hour).Unix())
+			testkit.Reply(w, fmt.Sprintf(`{"list":[{"dt":%d,"main":{"temp":3},"weather":[{"icon":"13d"}],"wind":{"speed":2,"gust":5.5},"rain":{"3h":0.5},"snow":{"3h":1.25}},`+
+				`{"dt":%d,"main":{"temp":4},"weather":[{"icon":"03d"}],"wind":{"speed":2}}]}`, t1.Unix(), t1.Add(3*time.Hour).Unix()))
 		case "/data/3.0/onecall":
-			io.WriteString(w, `{"current":{"uvi":2.5}}`)
+			testkit.Reply(w, `{"current":{"uvi":2.5}}`)
 		}
 	}))
 	for _, oneCall := range []bool{false, true} {
@@ -129,7 +127,7 @@ func TestOWMReport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := src.Fetch(context.Background(), fc, loc)
+		r, err := src.Fetch(t.Context(), fc, loc)
 		if err != nil {
 			t.Fatal(err)
 		}

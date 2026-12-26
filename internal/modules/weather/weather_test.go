@@ -1,10 +1,7 @@
 package weather
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -45,8 +42,7 @@ func TestNewValidation(t *testing.T) {
 func TestGenerate(t *testing.T) {
 	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
-	list := fmt.Sprintf(`{"list":[{"dt":%d,"main":{"temp":3.0},"weather":[{"icon":"03d"}],"wind":{"speed":2}},{"dt":%d,"main":{"temp":4.3},"weather":[{"icon":"10d"}],"wind":{"speed":12}}]}`,
-		now.Add(3*time.Hour).Unix(), now.Add(6*time.Hour).Unix())
+	list := `{"list":[` + point(now.Add(3*time.Hour), 3.0, "03d", 2) + `,` + point(now.Add(6*time.Hour), 4.3, "10d", 12) + `]}`
 	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("04d", "7.9", now.Add(2*time.Hour), now.Add(12*time.Hour)), list)
 
 	common := modulestest.Common(t, `{"size":[984,290],"padding_x":40,"padding_y":20,"fontsize":20,"language":"de"}`)
@@ -56,7 +52,7 @@ func TestGenerate(t *testing.T) {
 	}
 	env := &modules.Env{Now: now, Loc: loc, Fetch: fc}
 
-	c, err := m.Generate(context.Background(), env)
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +118,14 @@ func TestGenerateWithOpenMeteo(t *testing.T) {
 		if r.URL.Path != "/v1/forecast" {
 			t.Errorf("path %s", r.URL.Path)
 		}
-		io.WriteString(w, body)
+		testkit.Reply(w, body)
 	}))
 	common := modulestest.Common(t, `{"size":[984,290],"padding_x":40,"padding_y":20,"fontsize":20,"language":"de"}`)
 	m, err := Def.New(common, json.RawMessage(`{"latitude":52.52,"longitude":13.41,"location":"Berlin"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
+	c, err := m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
 	if err != nil {
 		t.Fatal(err)
 	}

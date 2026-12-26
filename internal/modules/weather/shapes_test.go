@@ -1,11 +1,8 @@
 package weather
 
 import (
-	"context"
 	"encoding/json"
-	"io"
-	"net/http"
-	"strconv"
+	"fmt"
 	"testing"
 	"time"
 
@@ -26,9 +23,7 @@ func TestShapes(t *testing.T) {
 		point(now.Add(3*time.Hour), 3.0, "03d", 2) + `,` + point(now.Add(6*time.Hour), 4.3, "10d", 12) + `,` +
 		point(now.Add(9*time.Hour), 5.1, "04d", 4) + `,` + point(now.Add(12*time.Hour), 2.2, "01n", 3) + `]}`
 	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("04d", "7.9", now.Add(2*time.Hour), now.Add(12*time.Hour)), list)
-	meteo := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, forecasttest.OpenMeteo(now.Truncate(time.Hour), 12))
-	}))
+	meteo := fetchtest.Client(t, testkit.Answer(forecasttest.OpenMeteo(now.Truncate(time.Hour), 12)))
 	for _, tc := range []struct {
 		name, config string
 		fc           *fetch.Client
@@ -43,12 +38,12 @@ func TestShapes(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc, Fetch: tc.fc})
+				return m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc, Fetch: tc.fc})
 			})
 		})
 	}
 }
 
 func point(at time.Time, temp float64, icon string, wind float64) string {
-	return `{"dt":` + strconv.FormatInt(at.Unix(), 10) + `,"main":{"temp":` + strconv.FormatFloat(temp, 'f', 1, 64) + `},"weather":[{"icon":"` + icon + `"}],"wind":{"speed":` + strconv.FormatFloat(wind, 'f', 1, 64) + `}}`
+	return fmt.Sprintf(`{"dt":%d,"main":{"temp":%.1f},"weather":[{"icon":%q}],"wind":{"speed":%.1f}}`, at.Unix(), temp, icon, wind)
 }

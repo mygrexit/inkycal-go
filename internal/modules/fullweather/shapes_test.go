@@ -1,10 +1,7 @@
 package fullweather
 
 import (
-	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,9 +21,7 @@ func TestShapes(t *testing.T) {
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	var hits atomic.Int32
 	fc := serveOWM(t, now, &hits)
-	meteo := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, forecasttest.OpenMeteo(time.Date(2026, 10, 13, 0, 0, 0, 0, loc), 5*24))
-	}))
+	meteo := fetchtest.Client(t, testkit.Answer(forecasttest.OpenMeteo(time.Date(2026, 10, 13, 0, 0, 0, 0, loc), 5*24)))
 	for _, tc := range []struct {
 		name, config string
 		fc           *fetch.Client
@@ -43,7 +38,7 @@ func TestShapes(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc, Fetch: tc.fc})
+				return m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc, Fetch: tc.fc})
 			})
 		})
 	}

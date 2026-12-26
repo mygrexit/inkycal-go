@@ -1,7 +1,6 @@
 package forecast
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -22,7 +21,7 @@ func serveOpenMeteo(t *testing.T, body string) (*fetch.Client, *http.Request) {
 	var seen http.Request
 	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = *r
-		w.Write([]byte(body))
+		testkit.Reply(w, body)
 	}))
 	return fc, &seen
 }
@@ -31,7 +30,7 @@ func TestOpenMeteoMapsToTheSameModel(t *testing.T) {
 	loc := testkit.Berlin(t)
 	start := time.Date(2026, 10, 13, 6, 0, 0, 0, loc)
 	fc, req := serveOpenMeteo(t, forecasttest.OpenMeteo(start, 12))
-	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(context.Background(), fc, loc, Want{})
+	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(t.Context(), fc, loc, Want{})
 	if err != nil || r.Stale || r.UV != nil {
 		t.Fatalf("err %v stale %v uv %v", err, r.Stale, r.UV)
 	}
@@ -68,7 +67,7 @@ func TestOpenMeteoLeavesOutHoursWithoutValues(t *testing.T) {
 		"code":        {`"weather_code":[3,61,61,61,`, `"weather_code":[3,61,61,null,`},
 	} {
 		fc, _ := serveOpenMeteo(t, strings.Replace(body, gap[0], gap[1], 1))
-		r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(context.Background(), fc, loc, Want{})
+		r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(t.Context(), fc, loc, Want{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +105,7 @@ func TestAnswerWithoutWeatherIsABadResponse(t *testing.T) {
 func TestOpenMeteoDaysAndUV(t *testing.T) {
 	loc := testkit.Berlin(t)
 	fc, req := serveOpenMeteo(t, forecasttest.OpenMeteo(time.Date(2026, 10, 13, 6, 0, 0, 0, loc), 5*24))
-	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "en"}.fetch(context.Background(), fc, loc, Want{Days: 5, UV: true})
+	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "en"}.fetch(t.Context(), fc, loc, Want{Days: 5, UV: true})
 	if err != nil {
 		t.Fatal(err)
 	}

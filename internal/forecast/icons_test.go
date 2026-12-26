@@ -1,6 +1,7 @@
 package forecast
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestDayIconPrefersPrecipitationOverMajority(t *testing.T) {
 	if got := DayIcon(sunny, "04n", now); got != "01d" {
 		t.Errorf("sunny day = %s", got)
 	}
-	shower := append(sunny, at(20, "10n"))
+	shower := append(slices.Clone(sunny), at(20, "10n"))
 	if got := DayIcon(shower, "04n", now); got != "10d" {
 		t.Errorf("day with an evening shower = %s, want 10d", got)
 	}

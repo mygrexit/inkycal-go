@@ -1,10 +1,8 @@
 package fullweather
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -286,12 +284,12 @@ func serveOWM(t *testing.T, now time.Time, oneCallHits *atomic.Int32) *fetch.Cli
 		}
 		switch r.URL.Path {
 		case "/data/2.5/weather":
-			io.WriteString(w, current)
+			testkit.Reply(w, current)
 		case "/data/2.5/forecast":
-			io.WriteString(w, forecastBody)
+			testkit.Reply(w, forecastBody)
 		case "/data/3.0/onecall":
 			oneCallHits.Add(1)
-			io.WriteString(w, `{"current":{"uvi":2.3}}`)
+			testkit.Reply(w, `{"current":{"uvi":2.3}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -305,7 +303,7 @@ func generate(t *testing.T, fc *fetch.Client, common, raw string, now time.Time)
 		t.Fatal(err)
 	}
 	env := &modules.Env{Now: now, Loc: now.Location(), Fetch: fc}
-	c, err := m.Generate(context.Background(), env)
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,13 +395,13 @@ func TestGenerateWithOpenMeteo(t *testing.T) {
 			t.Errorf("path %s: want Open-Meteo only", r.URL.Path)
 		}
 		query = r.URL.Query()
-		io.WriteString(w, body)
+		testkit.Reply(w, body)
 	}))
 	m, err := Def.New(modulestest.Common(t, fullCommon), json.RawMessage(`{"location":"Berlin","latitude":52.52,"longitude":13.41,"locale":"de_DE.UTF-8"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
+	c, err := m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc, Fetch: fc})
 	if err != nil {
 		t.Fatal(err)
 	}
