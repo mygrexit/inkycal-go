@@ -193,6 +193,9 @@ func TestClassifyRealProducers(t *testing.T) {
 			_, err := config.Parse([]byte(`{"model": `), "settings")
 			return err
 		}, problem.BadSetting},
+		{"tile without a config", func(t *testing.T) error {
+			return tileErr(t, load(t, `{"model":"m","modules":[{"position":1,"name":"Jokes"}]}`), 0)
+		}, problem.BadSetting},
 		{"broken theme (builder)", func(t *testing.T) error {
 			_, err := config.Parse([]byte(`{"model":"m","theme":{"font":"comic"},"modules":[]}`), "settings")
 			return err

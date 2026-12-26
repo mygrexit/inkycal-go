@@ -118,10 +118,8 @@ func kindOf(err error) Kind {
 		if e.Op == "dial" && e.Timeout() {
 			return Offline // no way out (no route, captive Wi-Fi), not a slow service
 		}
-	case *json.UnmarshalTypeError:
-		return BadSetting // responses decode through fetch, which marks them
-	case *json.SyntaxError:
-		return BadResponse // settings.json errors are marked by config
+	case *json.UnmarshalTypeError, *json.SyntaxError:
+		return BadSetting // the decoders of responses mark their errors
 	case syscall.Errno:
 		switch e {
 		case syscall.ECONNREFUSED, syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.ECONNRESET:
