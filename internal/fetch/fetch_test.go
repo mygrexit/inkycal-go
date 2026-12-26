@@ -3,6 +3,7 @@ package fetch
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -209,3 +210,26 @@ func TestBadURLDoesNotLeakKey(t *testing.T) {
 		t.Fatalf("error leaks key or is nil: %v", err)
 	}
 }
+
+// Half an answer is worse than none: a calendar cut at the limit would lose events
+// without a word.
+func TestTooLargeAnswerIsAnError(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = io.Copy(w, io.LimitReader(zeros{}, maxBody+1)) // the client may hang up first
+	}))
+	defer srv.Close()
+	c := newTestClient(t)
+	res, err := c.Get(context.Background(), srv.URL, nil)
+	if err == nil {
+		t.Fatalf("got %d bytes and no error", len(res.Body))
+	}
+	if hits != 1 {
+		t.Errorf("downloaded %d times", hits)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }

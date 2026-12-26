@@ -50,7 +50,15 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: HTTP %d: %s", cmp.Or(e.Method, http.MethodGet), e.URL, e.Code, e.Body)
 }
 
-func (e *StatusError) retryable() bool { return e.Code >= 500 || e.Code == http.StatusTooManyRequests }
+// final reports whether err stays the same however often one asks: a wrong key or address.
+// Such an error is neither retried nor covered up with the cache.
+func final(err error) bool {
+	if se, ok := errors.AsType[*StatusError](err); ok {
+		return se.Code < 500 && se.Code != http.StatusTooManyRequests
+	}
+	_, bad := errors.AsType[*BadResponseError](err)
+	return bad
+}
 
 func New(cacheDir string) *Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
@@ -72,7 +80,8 @@ type request struct {
 }
 
 // Get fetches url. On network errors, 5xx or 429 it retries and finally falls back to the cache.
-// 4xx errors (wrong key, wrong URL) are returned directly so misconfiguration stays visible.
+// 4xx errors (wrong key, wrong URL) and answers over maxBody are returned directly so
+// misconfiguration stays visible.
 func (c *Client) Get(ctx context.Context, url string, header http.Header) (Result, error) {
 	return c.do(ctx, request{method: http.MethodGet, url: url, header: header})
 }
@@ -95,8 +104,7 @@ func (c *Client) do(ctx context.Context, r request) (Result, error) {
 		c.store(key, body)
 		return Result{Body: body, FetchedAt: time.Now()}, nil
 	}
-	var se *StatusError
-	if errors.As(err, &se) && !se.retryable() {
+	if final(err) {
 		return Result{}, err
 	}
 	if cached, at, ok := c.load(key); ok {
@@ -113,15 +121,16 @@ func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v 
 		return false, err
 	}
 	if err := json.Unmarshal(res.Body, v); err != nil {
-		return res.Stale, fmt.Errorf("GET %s: %w", redact(url), &BadResponseError{Err: err})
+		return res.Stale, fmt.Errorf("GET %s: %w", redact(url), &BadResponseError{Err: fmt.Errorf("invalid JSON: %w", err)})
 	}
 	return res.Stale, nil
 }
 
-// BadResponseError is a response the caller cannot read (not the JSON it expects).
+// BadResponseError is a response that cannot be used: too large, or not the JSON the
+// caller expects.
 type BadResponseError struct{ Err error }
 
-func (e *BadResponseError) Error() string { return "invalid JSON: " + e.Err.Error() }
+func (e *BadResponseError) Error() string { return e.Err.Error() }
 func (e *BadResponseError) Unwrap() error { return e.Err }
 
 func (c *Client) fetch(ctx context.Context, r request) ([]byte, error) {
@@ -142,11 +151,7 @@ func (c *Client) fetch(ctx context.Context, r request) ([]byte, error) {
 			return body, nil
 		}
 		lastErr = err
-		var se *StatusError
-		if errors.As(err, &se) && !se.retryable() {
-			return nil, err
-		}
-		if ctx.Err() != nil {
+		if final(err) || ctx.Err() != nil {
 			return nil, err
 		}
 	}
@@ -181,9 +186,12 @@ func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > maxBody {
+		return nil, fmt.Errorf("%s %s: %w", r.method, redact(r.url), &BadResponseError{Err: fmt.Errorf("answer larger than %d MiB", maxBody>>20)})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		snippet := string(body)
