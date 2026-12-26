@@ -1,7 +1,6 @@
 package calendar
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -28,7 +27,7 @@ func TestShapes(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 10, 9, 0, 0, 0, loc), Loc: loc, Fetch: fetch.New("")})
+				return m.Generate(t.Context(), &modules.Env{Now: time.Date(2026, 10, 10, 9, 0, 0, 0, loc), Loc: loc, Fetch: fetch.New("")})
 			})
 		})
 	}

@@ -1,12 +1,11 @@
 package calendar
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,35 +46,25 @@ func serveICS(t *testing.T) (url string, hits *atomic.Int32) {
 	hits = &atomic.Int32{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		io.WriteString(w, testICS)
+		testkit.Reply(w, testICS)
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL + "/cal.ics", hits
 }
 
-// cellRect returns the grid cell of a day as used by Generate.
-func cellRect(t *testing.T, w, h, fontSize int, now time.Time, showEvents bool, day int) (x0, y0, x1, y1 int) {
+// cellInk reports ink inside the grid cell of a day, where Generate puts it at font size 14.
+func cellInk(t *testing.T, c *render.Canvas, now time.Time, showEvents bool, day int) (black, colour bool) {
 	t.Helper()
 	weeks := monthGrid(now.Year(), now.Month(), time.Monday)
-	lh := render.NewCanvas(w, h, render.FontDefault, fontSize).LineHeight()
-	l := computeLayout(w, h, lh, showEvents, len(weeks))
+	l := computeLayout(c.W, c.H, 14, showEvents, len(weeks))
 	for wi, week := range weeks {
-		for col, d := range week {
-			if d == day {
-				x, y := l.cell(wi, col)
-				return x, y, x + l.CellW, y + l.CellH
-			}
+		if col := slices.Index(week[:], day); col >= 0 {
+			x, y := l.cell(wi, col)
+			return modulestest.InkIn(c, x, y, x+l.CellW, y+l.CellH)
 		}
 	}
 	t.Fatalf("day %d not in grid", day)
 	return
-}
-
-// cellInk reports ink inside the grid cell of a day (canvas size taken from c, font size 14).
-func cellInk(t *testing.T, c *render.Canvas, now time.Time, showEvents bool, day int) (black, colour bool) {
-	t.Helper()
-	x0, y0, x1, y1 := cellRect(t, c.W, c.H, 14, now, showEvents, day)
-	return modulestest.InkIn(c, x0, y0, x1, y1)
 }
 
 func TestNewRejectsTinySize(t *testing.T) {
@@ -97,7 +86,7 @@ func TestGenerateWithEvents(t *testing.T) {
 	}
 	env := &modules.Env{Now: now, Loc: loc, Fetch: fetch.New("")}
 
-	c, err := m.Generate(context.Background(), env)
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +106,7 @@ func TestGenerateWithEvents(t *testing.T) {
 		t.Error("day without events (20th) has red ink")
 	}
 	weeks := monthGrid(2026, time.October, time.Monday)
-	l := computeLayout(460, 380, render.NewCanvas(460, 380, render.FontDefault, 14).LineHeight(), true, len(weeks))
+	l := computeLayout(460, 380, 14, true, len(weeks))
 	// +2 skips the bottom edge of the last grid row.
 	if black, _ := modulestest.InkIn(c, 0, c.H-l.EventsH+2, c.W, c.H); !black {
 		t.Error("events list area is empty")
@@ -133,7 +122,7 @@ func TestGenerateWithoutEventsSkipsFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc, Fetch: fetch.New("")})
+	c, err := m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc, Fetch: fetch.New("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +143,7 @@ func TestNoEventsTextStaysOnTheTile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 10, 9, 0, 0, 0, loc), Loc: loc})
+		c, err := m.Generate(t.Context(), &modules.Env{Now: time.Date(2026, 10, 10, 9, 0, 0, 0, loc), Loc: loc})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,7 +167,7 @@ func TestDaysWithTheSameTextStayApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := render.NewCanvas(460, 380, render.FontDefault, 14)
-	l := computeLayout(c.W, c.H, c.LineHeight(), true, 5)
+	l := computeLayout(c.W, c.H, 14, true, 5)
 	mod.(*Module).drawEvents(c, l, time.Date(2026, 10, 10, 9, 0, 0, 0, loc), []ical.Event{at(12), at(19)})
 	second := l.EventsY + l.Body*3/2 + l.Body/2 // below the first row
 	if named, _ := modulestest.InkIn(c, 0, second, 2*l.Body, c.H); !named {
