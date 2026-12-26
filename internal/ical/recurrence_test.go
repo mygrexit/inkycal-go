@@ -1,6 +1,8 @@
 package ical
 
 import (
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -256,6 +258,17 @@ func TestBirthdayWithoutYear(t *testing.T) {
 	day := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
 	if got, want := listed(t, events, day, 1), "12 Oct – 13 Oct Geburtstag"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A typo in a rule must not end the program: it would leave the panel without a wake alarm.
+func TestAbsurdInterval(t *testing.T) {
+	day := time.Date(2026, 10, 2, 0, 0, 0, 0, testkit.Berlin(t))
+	for _, freq := range []string{"YEARLY", "MONTHLY", "WEEKLY", "DAILY", "HOURLY", "MINUTELY", "SECONDLY"} {
+		events := fmt.Sprintf("BEGIN:VEVENT\nDTSTART:20261002T080000\nRRULE:FREQ=%s;INTERVAL=%d\nSUMMARY:x\nEND:VEVENT\n", freq, math.MaxInt)
+		if got, want := listed(t, events, day, 7), "2 Oct 08:00 – 2 Oct 08:00 x"; got != want {
+			t.Errorf("%s: got %q, want %q", freq, got, want)
+		}
 	}
 }
 

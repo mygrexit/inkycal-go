@@ -338,6 +338,7 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 			return nil, err
 		}
 		opt.Dtstart = clock(e.start)
+		opt.Interval = min(opt.Interval, 100_000_000) // rrule-go overflows on more and panics or never ends
 		switch until := opt.Until; {
 		case until.IsZero():
 			opt.Until = clock(to) // rrule-go's own end is 292 years after DTSTART: too early for birthdays in 1604
