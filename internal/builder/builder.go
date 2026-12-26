@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,11 +37,13 @@ import (
 //go:embed ui/*.html ui/*.css ui/*.js ui/*.svg
 var uiFiles embed.FS
 
+const maxSettings = 1 << 20
+
+const previewTimeout = 20 * time.Second
+
 const (
-	maxBody        = 1 << 20
-	previewTimeout = 20 * time.Second
-	lookupTimeout  = 15 * time.Second // place search, calendar test: with all their retries
-	freshFor       = 10 * time.Minute // live data in previews is at most this old
+	lookupTimeout = 15 * time.Second // place search, calendar test: with all their retries
+	freshFor      = 10 * time.Minute // live data in previews is at most this old
 )
 
 // newSettings is what an empty builder starts from.
@@ -57,10 +60,9 @@ const newSettings = `{
 
 type Config struct {
 	SettingsPath string
-	StateDir     string // HTTP cache for previews
+	StateDir     string // the token, and the HTTP cache for previews
 	Registry     map[string]modules.Factory
 	Catalog      []modules.Meta
-	Token        string // "" = random
 }
 
 type Server struct {
@@ -73,16 +75,12 @@ type Server struct {
 }
 
 func New(cfg Config) (*Server, error) {
-	s := &Server{cfg: cfg, token: cfg.Token}
-	if s.token == "" {
-		tok, err := loadToken(filepath.Join(cfg.StateDir, "builder-token"))
-		if err != nil {
-			return nil, err
-		}
-		s.token = tok
+	token, err := loadToken(filepath.Join(cfg.StateDir, "builder-token"))
+	if err != nil {
+		return nil, err
 	}
 	cache := filepath.Join(cfg.StateDir, "http")
-	s.cached, s.live = fetch.New(cache), fetch.New(cache)
+	s := &Server{cfg: cfg, token: token, cached: fetch.New(cache), live: fetch.New(cache)}
 	s.cached.FreshFor = freshFor
 	s.cached.Prune(14 * 24 * time.Hour) // as the panel does after each update
 	return s, nil
@@ -111,9 +109,9 @@ func (s *Server) formatExamples() map[string]map[string]string {
 				continue
 			}
 			for _, o := range f.Options {
-				if layout, ok := o.(string); ok {
+				if format, ok := o.(string); ok {
 					for lang := range out {
-						out[lang][layout] = timefmt.Format(at, layout, lang)
+						out[lang][format] = timefmt.Format(at, format, lang)
 					}
 				}
 			}
@@ -148,47 +146,76 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	ui, _ := fs.Sub(uiFiles, "ui")
 	static := http.FileServerFS(ui)
-	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self'")
 		static.ServeHTTP(w, r)
-	}))
-	mux.HandleFunc("GET /api/catalog", s.catalog)
-	mux.HandleFunc("GET /api/settings", s.getSettings)
-	mux.HandleFunc("PUT /api/settings", s.putSettings)
-	mux.HandleFunc("POST /api/preview", s.preview)
-	mux.HandleFunc("GET /api/fonts", s.listFonts)
-	mux.HandleFunc("GET /api/geocode", s.geocode)
-	mux.HandleFunc("POST /api/test-calendar", s.testCalendar)
-	mux.HandleFunc("PUT /api/fonts/{name}", s.putFont)
+	})
+	mux.Handle("GET /api/catalog", handler(s.catalog))
+	mux.Handle("GET /api/settings", handler(s.getSettings))
+	mux.Handle("PUT /api/settings", handler(s.putSettings))
+	mux.Handle("POST /api/preview", handler(s.preview))
+	mux.Handle("GET /api/fonts", handler(s.listFonts))
+	mux.Handle("PUT /api/fonts/{name}", handler(s.putFont))
+	mux.Handle("GET /api/geocode", handler(s.geocode))
+	mux.Handle("POST /api/test-calendar", handler(s.testCalendar))
 	return s.auth(mux)
 }
 
 // auth guards /api/: a header (not a cookie), so other sites cannot send it for you.
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(r.URL.Path) >= 5 && r.URL.Path[:5] == "/api/" {
-			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Inkycal-Token")), []byte(s.token)) != 1 {
-				http.Error(w, "missing or wrong token: open the address the builder printed", http.StatusUnauthorized)
-				return
-			}
+		token := []byte(r.Header.Get("X-Inkycal-Token"))
+		if strings.HasPrefix(r.URL.Path, "/api/") && subtle.ConstantTimeCompare(token, []byte(s.token)) != 1 {
+			http.Error(w, "missing or wrong token: open the address the builder printed", http.StatusUnauthorized)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
+// handler answers an API request with the JSON it returns. An error is answered as plain
+// text, which the page shows as it is.
+type handler func(w http.ResponseWriter, r *http.Request) ([]byte, error)
+
+func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := h(w, r)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if ref, ok := errors.AsType[*refusal](err); ok {
+			status = ref.status
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(body) // it fails when the browser is gone: nobody left to tell
 }
 
-func (s *Server) catalog(w http.ResponseWriter, _ *http.Request) {
+// refusal is an error answered with its own HTTP status; every other error is a 500.
+type refusal struct {
+	status int
+	text   string
+}
+
+func (r *refusal) Error() string { return r.text }
+
+func refuse(status int, text string) error { return &refusal{status, text} }
+
+func toJSON(v any) ([]byte, error) {
+	data, err := json.Marshal(v)
+	return append(data, '\n'), err
+}
+
+// catalog sends what the page builds its forms from: displays, modules, templates, and
+// the numbers the renderer works with.
+func (s *Server) catalog(http.ResponseWriter, *http.Request) ([]byte, error) {
 	list := epd.Panels()
 	panels := make(map[string]epd.Panel, len(list))
 	for _, p := range list {
 		panels[p.Model] = p
 	}
-	writeJSON(w, map[string]any{
+	return toJSON(map[string]any{
 		"examples":     s.formatExamples(),
 		"guides":       guides,
 		"templates":    templates,
@@ -201,72 +228,61 @@ func (s *Server) catalog(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request) ([]byte, error) {
 	data, err := os.ReadFile(s.cfg.SettingsPath)
 	if errors.Is(err, os.ErrNotExist) {
 		w.Header().Set("X-Inkycal-New", "1")
-		data, err = []byte(newSettings), nil
+		return []byte(newSettings), nil
 	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(data)
+	return data, err
 }
 
 // readSettings reads and validates a request body; the JSON is kept verbatim so keys
 // this program does not know survive a save.
-func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) ([]byte, *config.Settings, bool) {
-	body, ok := readBody(w, r, maxBody, "settings larger than 1 MiB")
-	if !ok {
-		return nil, nil, false
+func (s *Server) readSettings(w http.ResponseWriter, r *http.Request) ([]byte, *config.Settings, error) {
+	body, err := readBody(w, r, maxSettings, "settings larger than 1 MiB")
+	if err != nil {
+		return nil, nil, err
 	}
 	st, err := config.Parse(body, "settings")
 	if err != nil {
-		http.Error(w, userMessage(err), http.StatusBadRequest)
-		return nil, nil, false
+		return nil, nil, refuse(http.StatusBadRequest, userMessage(err))
 	}
 	st.SetDir(filepath.Dir(s.cfg.SettingsPath)) // custom fonts are relative to settings.json
 	if _, ok := epd.Find(st.Model); !ok {
-		http.Error(w, fmt.Sprintf("display model %q not supported", st.Model), http.StatusBadRequest)
-		return nil, nil, false
+		return nil, nil, refuse(http.StatusBadRequest, fmt.Sprintf("display model %q not supported", st.Model))
 	}
-	return body, st, true
+	return body, st, nil
 }
 
 // readBody reads a request body of at most limit bytes; tooBig is the error beyond that.
-func readBody(w http.ResponseWriter, r *http.Request, limit int64, tooBig string) ([]byte, bool) {
+func readBody(w http.ResponseWriter, r *http.Request, limit int64, tooBig string) ([]byte, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			http.Error(w, tooBig, http.StatusRequestEntityTooLarge)
-		} else {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-		}
-		return nil, false
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return nil, refuse(http.StatusRequestEntityTooLarge, tooBig)
 	}
-	return body, true
+	if err != nil {
+		return nil, refuse(http.StatusBadRequest, err.Error())
+	}
+	return body, nil
 }
 
-func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
-	body, _, ok := s.readSettings(w, r)
-	if !ok {
-		return
+func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	body, _, err := s.readSettings(w, r)
+	if err != nil {
+		return nil, err
 	}
 	var pretty bytes.Buffer
 	if err := json.Indent(&pretty, body, "", "    "); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return nil, refuse(http.StatusBadRequest, err.Error())
 	}
 	pretty.WriteByte('\n')
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
 	if err := saveFile(s.cfg.SettingsPath, pretty.Bytes()); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, err
 	}
-	writeJSON(w, map[string]string{"saved": s.cfg.SettingsPath})
+	return toJSON(map[string]string{"saved": s.cfg.SettingsPath})
 }
 
 // saveFile replaces settings.json and keeps the previous one as .bak. It holds API keys:
@@ -305,8 +321,7 @@ func userMessage(err error) string {
 
 // userError is an error as the builder shows it: secrets in URLs hidden, plus advice.
 func userError(err error) (msg, hint string) {
-	msg = fetch.RedactText(err.Error())
-	return msg, explain(err)
+	return fetch.RedactText(err.Error()), explain(err)
 }
 
 type moduleError struct {
@@ -316,10 +331,11 @@ type moduleError struct {
 	Hint     string `json:"hint,omitempty"` // what to do, in plain words
 }
 
-func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
-	_, st, ok := s.readSettings(w, r)
-	if !ok {
-		return
+// preview draws the settings it is sent, without saving them.
+func (s *Server) preview(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	_, st, err := s.readSettings(w, r)
+	if err != nil {
+		return nil, err
 	}
 	panel, _ := epd.Find(st.Model) // readSettings checked it
 	client := s.cached
@@ -331,13 +347,11 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), previewTimeout)
 	defer cancel()
 	start := time.Now()
-	o := app.ComposeOptions{
+	composed, err := app.Compose(ctx, app.ComposeOptions{
 		Settings: st, PanelW: panel.W, PanelH: panel.H, Fetch: client, Loc: time.Local, Registry: s.cfg.Registry,
-	}
-	composed, err := app.Compose(ctx, o, time.Now())
+	}, start)
 	if err != nil {
-		http.Error(w, userMessage(err), http.StatusBadRequest)
-		return
+		return nil, refuse(http.StatusBadRequest, userMessage(err))
 	}
 	colour := colourRed
 	if st.ColourInk == "yellow" {
@@ -345,8 +359,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	}
 	var img bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&img, composed.Canvas.PreviewInks(panel.Inks, colour)); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, err
 	}
 	errs := []moduleError{}
 	for i, m := range composed.Modules {
@@ -355,7 +368,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, moduleError{i + 1, st.Modules[i].Name, msg, hint})
 		}
 	}
-	writeJSON(w, map[string]any{
+	return toJSON(map[string]any{
 		"image":   "data:image/png;base64," + base64.StdEncoding.EncodeToString(img.Bytes()),
 		"width":   composed.Canvas.W,
 		"height":  composed.Canvas.H,

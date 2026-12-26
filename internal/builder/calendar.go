@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -30,13 +29,12 @@ type calendarTest struct {
 }
 
 // testCalendar loads one calendar address and says in plain words whether it works.
-func (s *Server) testCalendar(w http.ResponseWriter, r *http.Request) {
+func (s *Server) testCalendar(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	var req struct {
 		URL string `json:"url"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
-		http.Error(w, "send {\"url\": \"…\"}", http.StatusBadRequest)
-		return
+		return nil, refuse(http.StatusBadRequest, `send {"url": "…"}`)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
@@ -46,10 +44,8 @@ func (s *Server) testCalendar(w http.ResponseWriter, r *http.Request) {
 	events, _, err := ical.Load(ctx, &client, []string{strings.TrimSpace(req.URL)}, nil, now, now.AddDate(0, 2, 0), time.Local)
 	if err != nil {
 		msg, hint := userError(err)
-		writeJSON(w, calendarTest{Error: msg, Hint: hint})
-		return
+		return toJSON(calendarTest{Error: msg, Hint: hint})
 	}
-	sort.Slice(events, func(i, j int) bool { return events[i].Start.Before(events[j].Start) })
 	out := calendarTest{OK: true, Events: len(events)}
 	for _, e := range events[:min(3, len(events))] {
 		out.Next = append(out.Next, map[string]string{"date": timefmt.Format(e.Start.In(time.Local), "ddd D MMM", "en"), "title": e.Title})
@@ -57,5 +53,5 @@ func (s *Server) testCalendar(w http.ResponseWriter, r *http.Request) {
 	if len(events) == 0 {
 		out.Hint = "The calendar works but has no events in the next two months."
 	}
-	writeJSON(w, out)
+	return toJSON(out)
 }

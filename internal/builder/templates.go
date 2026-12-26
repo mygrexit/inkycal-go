@@ -41,14 +41,14 @@ var templates = []template{
 		{"Calendar", layout.Cell{0, 4, 12, 8}, nil},
 		{"TextToDisplay", layout.Cell{0, 12, 12, 2}, map[string]any{"source": "text", "one_per_day": true, "text": quotes}},
 		{"Feeds", layout.Cell{0, 14, 12, 2}, nil},
-	}}, {"picture", "Picture frame", "A big picture with the weather below.", []templateModule{
+	}},
+	{"picture", "Picture frame", "A big picture with the weather below.", []templateModule{
 		{"Inkyimage", layout.Cell{0, 0, 12, 12}, nil},
 		{"Weather", layout.Cell{0, 12, 12, 4}, nil},
 	}},
 	{"word", "Word of the day", "A Greek word for kids, a quote of the day and the weather.", []templateModule{
 		{"Greek", layout.Cell{0, 0, 12, 5}, nil},
-		{"TextToDisplay", layout.Cell{0, 5, 12, 5}, map[string]any{"source": "text", "one_per_day": true,
-			"text": quotes}},
+		{"TextToDisplay", layout.Cell{0, 5, 12, 5}, map[string]any{"source": "text", "one_per_day": true, "text": quotes}},
 		{"Weather", layout.Cell{0, 10, 12, 6}, nil},
 	}},
 }

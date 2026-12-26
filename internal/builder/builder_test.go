@@ -21,6 +21,7 @@ import (
 	"inkycal/internal/config"
 	"inkycal/internal/epd"
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/layout"
 	"inkycal/internal/modules"
 	"inkycal/internal/problem"
@@ -190,7 +191,7 @@ func TestAnswers(t *testing.T) {
 		{"GET", "/api/settings", "", 200, jsonType, gridSettings},
 		{"PUT", "/api/settings", gridSettings, 200, jsonType, `{"saved":"` + path + "\"}\n"},
 		{"PUT", "/api/settings", `{"model": "nope", "modules": []}`, 400, plain, "display model \"nope\" not supported\n"},
-		{"PUT", "/api/settings", strings.Repeat(" ", maxBody+1), 413, plain, "settings larger than 1 MiB\n"},
+		{"PUT", "/api/settings", strings.Repeat(" ", maxSettings+1), 413, plain, "settings larger than 1 MiB\n"},
 		{"POST", "/api/preview", `{"model": "nope", "modules": []}`, 400, plain, "display model \"nope\" not supported\n"},
 		{"GET", "/api/fonts", "", 200, jsonType, "[]\n"},
 		{"PUT", "/api/fonts/a.ttf", string(font), 200, jsonType, `{"name":"a.ttf","path":"fonts/a.ttf","coverage":null}` + "\n"},
@@ -502,16 +503,12 @@ func TestExplainErrors(t *testing.T) {
 
 func TestGeocode(t *testing.T) {
 	var gotQuery string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s, _ := newTestServer(t, gridSettings)
+	s.cached = fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.RawQuery
 		testkit.Reply(w, `{"results":[{"name":"Berlin","latitude":52.52,"longitude":13.41,"country":"Deutschland","country_code":"DE","admin1":"Berlin"},
 			{"name":"Berlin","latitude":44.47,"longitude":-71.18,"country":"United States","country_code":"US","admin1":"New Hampshire"}]}`)
 	}))
-	defer srv.Close()
-	old := geocodeURL
-	geocodeURL = srv.URL
-	defer func() { geocodeURL = old }()
-	s, _ := newTestServer(t, gridSettings)
 	rec := do(t, s, "GET", "/api/geocode?q=Berlin&lang=de", "", true)
 	var places []struct {
 		Name     string  `json:"name"`

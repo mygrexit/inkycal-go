@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"strings"
 
 	"inkycal/internal/atomicfile"
 
@@ -29,9 +29,9 @@ type fontInfo struct {
 	Coverage map[string]bool `json:"coverage"`
 }
 
-func (s *Server) listFonts(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) listFonts(http.ResponseWriter, *http.Request) ([]byte, error) {
 	out := []fontInfo{}
-	entries, _ := os.ReadDir(s.fontDir())
+	entries, _ := os.ReadDir(s.fontDir()) // sorted by name; no folder, no fonts
 	for _, e := range entries {
 		if e.IsDir() || !fontName.MatchString(e.Name()) {
 			continue
@@ -47,43 +47,34 @@ func (s *Server) listFonts(w http.ResponseWriter, _ *http.Request) {
 		info := fontInfo{Name: e.Name(), Path: "fonts/" + e.Name(), Coverage: map[string]bool{}}
 		var buf sfnt.Buffer
 		for script, sample := range coverage {
-			ok := true
-			for _, r := range sample {
-				if i, err := f.GlyphIndex(&buf, r); err != nil || i == 0 {
-					ok = false
-					break
-				}
-			}
-			info.Coverage[script] = ok
+			info.Coverage[script] = !strings.ContainsFunc(sample, func(r rune) bool {
+				i, err := f.GlyphIndex(&buf, r)
+				return err != nil || i == 0 // not in the font
+			})
 		}
 		out = append(out, info)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	writeJSON(w, out)
+	return toJSON(out)
 }
 
-func (s *Server) putFont(w http.ResponseWriter, r *http.Request) {
+func (s *Server) putFont(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	name := r.PathValue("name")
 	if !fontName.MatchString(name) {
-		http.Error(w, "font name: letters, digits, . _ - and .ttf or .otf", http.StatusBadRequest)
-		return
+		return nil, refuse(http.StatusBadRequest, "font name: letters, digits, . _ - and .ttf or .otf")
 	}
-	data, ok := readBody(w, r, maxFont, "font larger than 5 MiB")
-	if !ok {
-		return
+	data, err := readBody(w, r, maxFont, "font larger than 5 MiB")
+	if err != nil {
+		return nil, err
 	}
 	if _, err := opentype.Parse(data); err != nil {
-		http.Error(w, "not a TrueType or OpenType font: "+err.Error(), http.StatusBadRequest)
-		return
+		return nil, refuse(http.StatusBadRequest, "not a TrueType or OpenType font: "+err.Error())
 	}
 	if err := os.MkdirAll(s.fontDir(), 0o755); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, err
 	}
 	// fonts are not secret
 	if err := atomicfile.Write(filepath.Join(s.fontDir(), name), data, 0o644, true); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return nil, err
 	}
-	writeJSON(w, fontInfo{Name: name, Path: "fonts/" + name})
+	return toJSON(fontInfo{Name: name, Path: "fonts/" + name})
 }
