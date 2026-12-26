@@ -17,7 +17,7 @@ func TestShapes(t *testing.T) {
 	modulestest.Shapes(t, Meta, func(c config.Common) (*render.Canvas, error) {
 		w, h := c.InnerSize()
 		cv := render.NewCanvas(w, h, render.FontDefault, int(c.FontSize))
-		draw(cv, append([]item(nil), items...), int(c.FontSize), c.Language)
+		draw(cv, items, int(c.FontSize), c.Language)
 		return cv, nil
 	})
 }

@@ -1,12 +1,9 @@
 package feeds
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +11,6 @@ import (
 
 	"github.com/mmcdole/gofeed"
 
-	"inkycal/internal/fetch"
 	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
@@ -108,27 +104,24 @@ func TestTitleIsPlainText(t *testing.T) {
 }
 
 func TestFetchEntriesSkipsBrokenFeed(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ok.xml":
-			io.WriteString(w, testRSS)
+			testkit.Reply(w, testRSS)
 		case "/garbage.xml":
-			io.WriteString(w, "this is not xml")
+			testkit.Reply(w, "this is not xml")
 		default:
 			http.NotFound(w, r)
 		}
 	}))
-	defer srv.Close()
-	fc := fetch.New("")
-
-	entries, stale, err := fetchEntries(context.Background(), fc, []string{srv.URL + "/missing.xml", srv.URL + "/garbage.xml", srv.URL + "/ok.xml"})
+	entries, stale, err := fetchEntries(t.Context(), fc, []string{"https://example.com/missing.xml", "https://example.com/garbage.xml", "https://example.com/ok.xml"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if stale || len(entries) != 2 {
 		t.Errorf("entries = %+v, stale = %v", entries, stale)
 	}
-	if _, _, err := fetchEntries(context.Background(), fc, []string{srv.URL + "/missing.xml"}); err == nil {
+	if _, _, err := fetchEntries(t.Context(), fc, []string{"https://example.com/missing.xml"}); err == nil {
 		t.Error("all feeds failing not reported")
 	}
 }
@@ -212,33 +205,21 @@ func TestArrange(t *testing.T) {
 }
 
 func TestGenerate(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, testRSS)
-	}))
-	defer srv.Close()
+	fc := fetchtest.Client(t, testkit.Answer(testRSS))
 	common := modulestest.Common(t, `{"size":[480,120],"padding_x":10,"padding_y":10,"fontsize":14,"language":"en"}`)
-	m, err := Def.New(common, json.RawMessage(`{"feed_urls":"`+srv.URL+`/a.xml, `+srv.URL+`/b.xml","shuffle_feeds":false}`))
+	m, err := Def.New(common, json.RawMessage(`{"feed_urls":"https://example.com/a.xml, https://example.com/b.xml","shuffle_feeds":false}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")}
-	c, err := m.Generate(context.Background(), env)
+	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fc}
+	c, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.W != 460 || c.H != 100 {
 		t.Fatalf("canvas = %dx%d", c.W, c.H)
 	}
-	black := false
-	for y := 0; y < c.H && !black; y++ {
-		for x := 0; x < c.W; x++ {
-			if b, _ := c.InkAt(x, y); b {
-				black = true
-				break
-			}
-		}
-	}
-	if !black {
+	if black, _ := modulestest.InkIn(c, 0, 0, c.W, c.H); !black {
 		t.Error("no feed text drawn")
 	}
 }
@@ -285,9 +266,8 @@ func TestEntryTagSpacing(t *testing.T) {
 
 // A feed's address can carry a token; an answer that is no feed must not put it in the log.
 func TestUnreadableFeedKeepsItsAddressSecret(t *testing.T) {
-	srv := httptest.NewServer(testkit.Answer("<html><body>Please log in</body></html>"))
-	defer srv.Close()
-	_, _, err := fetchEntries(context.Background(), fetch.New(""), []string{srv.URL + "/rss?token=SECRET"})
+	fc := fetchtest.Client(t, testkit.Answer("<html><body>Please log in</body></html>"))
+	_, _, err := fetchEntries(t.Context(), fc, []string{"https://example.com/rss?token=SECRET"})
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("err = %v, want one without the token", err)
 	}
