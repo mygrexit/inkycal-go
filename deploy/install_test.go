@@ -162,3 +162,21 @@ func TestInstallerKeepsBatteryMode(t *testing.T) {
 		})
 	}
 }
+
+// config.txt edited on a PC may end without a newline; each added line is still its own.
+func TestInstallerAddsWholeConfigLines(t *testing.T) {
+	const settings = `{"model":"epd_12_in_48_colour_V2","modules":[]}`
+	const added = "dtparam=spi=on\ndtoverlay=spi0-0cs\ndtparam=i2c_arm=on\n"
+	for before, want := range map[string]string{
+		"[all]\narm_boost=1":                 "[all]\narm_boost=1\n" + added,
+		"[all]\narm_boost=1\n":               "[all]\narm_boost=1\n" + added,
+		"":                                   added,
+		"dtparam=spi=on\ndtoverlay=spi0-0cs": "dtparam=spi=on\ndtoverlay=spi0-0cs\ndtparam=i2c_arm=on\n",
+		added:                                added,
+	} {
+		boot, out := install(t, settings, before, nil)
+		if got, err := os.ReadFile(filepath.Join(boot, "config.txt")); err != nil || string(got) != want {
+			t.Errorf("config.txt %q became %q (%v), want %q\n%s", before, got, err, want, out)
+		}
+	}
+}

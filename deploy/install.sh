@@ -88,9 +88,14 @@ install -m 0755 "$tmp/inkycal" /usr/local/bin/inkycal
 # SPI (+ the 12.48" panel drives its chip selects as GPIOs: the SPI driver must not claim them)
 reboot=""
 CONFIG="$BOOT/config.txt"
+# A file edited on a PC may end without a newline: the new line would become part of its last one.
+add_config() {
+	[ -z "$(tail -c 1 "$CONFIG")" ] || echo >> "$CONFIG"
+	echo "$1" >> "$CONFIG"
+}
 if ! grep -q '^dtparam=spi=on' "$CONFIG"; then
 	say "enabling SPI"
-	echo 'dtparam=spi=on' >> "$CONFIG"
+	add_config 'dtparam=spi=on'
 	reboot=1
 fi
 # The 12.48" and the IT8951 panels drive chip select as a plain GPIO (8, and 7 for the 12.48").
@@ -98,7 +103,7 @@ case "$MODEL" in
 epd_12_in_48* | 7_in_8 | 9_in_7 | 10_in_3)
 	if ! grep -q '^dtoverlay=spi0-0cs' "$CONFIG"; then
 		say "adding dtoverlay=spi0-0cs (the panel drives its chip selects itself)"
-		echo 'dtoverlay=spi0-0cs' >> "$CONFIG"
+		add_config 'dtoverlay=spi0-0cs'
 		grep -q '^dtoverlay=spi0-0cs' "$CONFIG" || die "could not add dtoverlay=spi0-0cs to $CONFIG"
 		reboot=1
 	fi ;;
@@ -129,7 +134,7 @@ if [ "$pisugar" = auto ]; then
 fi
 if [ "$pisugar" = yes ] && ! grep -q '^dtparam=i2c_arm=on' "$CONFIG"; then
 	say "enabling I2C for the PiSugar"
-	echo 'dtparam=i2c_arm=on' >> "$CONFIG"
+	add_config 'dtparam=i2c_arm=on'
 	reboot=1
 fi
 battery=0
