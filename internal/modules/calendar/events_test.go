@@ -193,6 +193,15 @@ func TestMergeSourcesThreeCalendars(t *testing.T) {
 	}
 }
 
+// "both" means the two calendars that have a name, not one of them and a nameless third.
+func TestBothIsForTheTwoNamedCalendars(t *testing.T) {
+	at := time.Date(2026, 10, 13, 11, 0, 0, 0, time.UTC)
+	events := []ical.Event{{Title: "A", Start: at, End: at, Source: 0}, {Title: "A", Start: at, End: at, Source: 2}}
+	if got := mergeSources(events, []string{"Alex", "Sam"}, true, "en"); len(got) != 1 || got[0].Label != "Alex" {
+		t.Errorf("in Alex's and a nameless calendar: %+v, want the label Alex", got)
+	}
+}
+
 // In Chile the clocks skip midnight on Sunday, 6 September 2026.
 func TestDaysAcrossADayWithoutMidnight(t *testing.T) {
 	loc, err := time.LoadLocation("America/Santiago")

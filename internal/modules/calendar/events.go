@@ -28,16 +28,9 @@ type labeledEvent struct {
 	Label string
 }
 
-// mergeSources names each event's calendar (labels[i] for calendar i). With dedupe,
-// identical events from several calendars (same title, start and end) appear once,
-// labelled "beide"/"both" for two calendars or with all names joined by "+".
+// mergeSources names each event's calendar(s), see calendarNames. With dedupe, identical
+// events from several calendars (same title, start and end) appear once.
 func mergeSources(events []ical.Event, labels []string, dedupe bool, lang string) []labeledEvent {
-	name := func(src int) string {
-		if src >= 0 && src < len(labels) {
-			return labels[src]
-		}
-		return ""
-	}
 	type key struct {
 		title      string
 		start, end int64
@@ -49,30 +42,28 @@ func mergeSources(events []ical.Event, labels []string, dedupe bool, lang string
 	for _, e := range events {
 		k := key{strings.ToLower(strings.TrimSpace(e.Title)), e.Start.UnixNano(), e.End.UnixNano(), e.AllDay}
 		if i, ok := index[k]; ok && dedupe {
-			if len(labels) > 0 && !slices.Contains(sources[k], e.Source) {
-				sources[k] = append(sources[k], e.Source)
-				out[i].Label = joinSources(sources[k], labels, lang)
-			}
+			sources[k] = append(sources[k], e.Source)
+			out[i].Label = calendarNames(sources[k], labels, lang)
 			continue
 		}
 		index[k] = len(out)
 		sources[k] = []int{e.Source}
-		out = append(out, labeledEvent{Event: e, Label: name(e.Source)})
+		out = append(out, labeledEvent{Event: e, Label: calendarNames(sources[k], labels, lang)})
 	}
 	return out
 }
 
-func joinSources(srcs []int, labels []string, lang string) string {
-	if len(srcs) == 2 && len(labels) == 2 {
-		return i18n.T(lang, "both")
-	}
-	sorted := append([]int(nil), srcs...)
-	sort.Ints(sorted)
+// calendarNames joins the names of the calendars srcs (labels[i] is the name of calendar i)
+// with "+"; when only two have a name and both are meant, that is "beide"/"both".
+func calendarNames(srcs []int, labels []string, lang string) string {
 	var names []string
-	for _, s := range sorted {
-		if s < len(labels) {
-			names = append(names, labels[s])
+	for i, label := range labels {
+		if slices.Contains(srcs, i) {
+			names = append(names, label)
 		}
+	}
+	if len(labels) == 2 && len(names) == 2 {
+		return i18n.T(lang, "both")
 	}
 	return strings.Join(names, "+")
 }
