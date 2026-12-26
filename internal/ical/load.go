@@ -49,10 +49,6 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 				r.err = fmt.Errorf("%s panicked: %v", name, p)
 			}
 		}()
-		if err := checkCalendar(body); err != nil {
-			r.err = fmt.Errorf("%s: %w", name, err)
-			return
-		}
 		r.events = parse(body, from, to, loc)
 		for i := range r.events {
 			r.events[i].Source = source
@@ -65,19 +61,27 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 				u = "https://" + rest
 			}
 			name := fmt.Sprintf("calendar %d", i+1) // the address is a secret
-			res, err := fc.Get(ctx, u, nil)
+			var body []byte
+			stale, err := fc.GetParsed(ctx, u, nil, func(b []byte) error {
+				body = b
+				return checkCalendar(b)
+			})
 			if err != nil {
 				results[i].err = fmt.Errorf("%s: %w", name, err)
 				return
 			}
-			results[i].stale = res.Stale
-			read(i, name, res.Body)
+			results[i].stale = stale
+			read(i, name, body)
 		})
 	}
 	for i, path := range files {
 		body, err := os.ReadFile(path)
 		if err != nil {
 			results[len(urls)+i].err = err // names the file already
+			continue
+		}
+		if err := checkCalendar(body); err != nil {
+			results[len(urls)+i].err = fmt.Errorf("%s: %w", path, err)
 			continue
 		}
 		read(len(urls)+i, path, body)

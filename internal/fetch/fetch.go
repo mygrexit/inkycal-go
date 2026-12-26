@@ -123,10 +123,11 @@ func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v 
 	})
 }
 
-// Post sends body to url and is retried and cached like Get; the cache keeps one answer
+// Post sends body to url and is otherwise like GetParsed; the cache keeps one answer
 // per body. Only for requests that change nothing on the server (Inkyserver renders an image).
-func (c *Client) Post(ctx context.Context, url string, header http.Header, body []byte) (Result, error) {
-	return c.do(ctx, request{method: http.MethodPost, url: url, header: header, body: body})
+func (c *Client) Post(ctx context.Context, url string, header http.Header, body []byte, parse func(answer []byte) error) (stale bool, err error) {
+	res, err := c.do(ctx, request{method: http.MethodPost, url: url, header: header, body: body, parse: parse})
+	return res.Stale, err
 }
 
 func (c *Client) do(ctx context.Context, r request) (Result, error) {

@@ -28,12 +28,11 @@ import (
 func Load(ctx context.Context, f *fetch.Client, src string) (img image.Image, stale bool, err error) {
 	lower := strings.ToLower(src) // phone keyboards write "Https://"
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-		res, err := f.Get(ctx, src, nil)
-		if err != nil {
-			return nil, false, err
-		}
-		img, err := Decode(res.Body)
-		return img, res.Stale, problem.Mark(problem.BadResponse, err)
+		stale, err = f.GetParsed(ctx, src, nil, func(body []byte) (err error) {
+			img, err = Decode(body)
+			return problem.Mark(problem.BadResponse, err)
+		})
+		return img, stale, err
 	}
 	data, err := os.ReadFile(src)
 	if err != nil {

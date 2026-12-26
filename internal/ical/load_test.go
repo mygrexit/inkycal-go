@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/problem"
 	"inkycal/internal/testkit"
 )
@@ -177,5 +178,25 @@ func TestLoadRejectsLocalWebPage(t *testing.T) {
 	_, _, err := Load(t.Context(), fetch.New(""), nil, []string{p}, now, now.AddDate(0, 1, 0), time.UTC)
 	if problem.Classify(err) != problem.NotCalendar || !strings.Contains(err.Error(), p) {
 		t.Errorf("err %v, want a not-a-calendar error naming the file", err)
+	}
+}
+
+// The login page of a public Wi-Fi must not take the place of the last good copy, which
+// is shown when the next update finds the service down.
+func TestLoginPageDoesNotReplaceTheCalendar(t *testing.T) {
+	fc := fetchtest.Client(t, fetchtest.Answers(testICS, "<html>Please log in</html>"))
+	from := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	load := func() (int, bool, error) {
+		ev, stale, err := Load(t.Context(), fc, []string{"https://example.com/a.ics"}, nil, from, from.AddDate(0, 0, 1), from.Location())
+		return len(ev), stale, err
+	}
+	if n, stale, err := load(); n != 2 || stale || err != nil {
+		t.Fatalf("%d events, stale %v, %v", n, stale, err)
+	}
+	if _, _, err := load(); problem.Classify(err) != problem.NotCalendar {
+		t.Errorf("login page: %v", err)
+	}
+	if n, stale, err := load(); n != 2 || !stale || err != nil {
+		t.Errorf("service down: %d events, stale %v, %v; want the 2 of the last good copy", n, stale, err)
 	}
 }

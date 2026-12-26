@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
@@ -154,5 +156,25 @@ func TestLoadFromURLAndFile(t *testing.T) {
 	}
 	if _, err := Decode([]byte("nope")); err == nil {
 		t.Error("garbage must fail")
+	}
+}
+
+// The login page of a public Wi-Fi must not take the place of the last good copy, which
+// is shown when the next update finds the service down.
+func TestLoginPageDoesNotReplaceThePicture(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, solid(4, 2, color.Black)); err != nil {
+		t.Fatal(err)
+	}
+	fc := fetchtest.Client(t, fetchtest.Answers(buf.String(), "<html>Please log in</html>"))
+	load := func() (image.Image, bool, error) { return Load(t.Context(), fc, "https://example.com/a.png") }
+	if img, stale, err := load(); err != nil || stale || img.Bounds().Dx() != 4 {
+		t.Fatalf("%v, stale %v, %v", img, stale, err)
+	}
+	if _, _, err := load(); problem.Classify(err) != problem.BadResponse {
+		t.Errorf("login page: %v", err)
+	}
+	if img, stale, err := load(); err != nil || !stale || img.Bounds().Dx() != 4 {
+		t.Errorf("service down: stale %v, %v; want the last good copy", stale, err)
 	}
 }

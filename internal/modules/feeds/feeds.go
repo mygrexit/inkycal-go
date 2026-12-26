@@ -92,27 +92,38 @@ func fetchEntries(ctx context.Context, fc *fetch.Client, urls []string) ([]item,
 		errs  []error
 	)
 	// Fetch in parallel (a wake waits for the slowest feed, not the sum), parse in order.
-	results := make([]fetch.Result, len(urls))
-	fetchErrs := make([]error, len(urls))
+	type answer struct {
+		body  []byte
+		stale bool
+		err   error
+	}
+	answers := make([]answer, len(urls))
 	var wg sync.WaitGroup
 	for i, u := range urls {
 		wg.Go(func() {
-			results[i], fetchErrs[i] = fc.Get(ctx, u, nil)
+			a := &answers[i]
+			a.stale, a.err = fc.GetParsed(ctx, u, nil, func(body []byte) error {
+				a.body = body
+				if gofeed.DetectFeedType(bytes.NewReader(body)) == gofeed.FeedTypeUnknown {
+					return unreadable(u, gofeed.ErrFeedTypeNotDetected)
+				}
+				return nil
+			})
 		})
 	}
 	wg.Wait()
 	for i, u := range urls {
-		res, err := results[i], fetchErrs[i]
-		if err != nil {
-			errs = append(errs, err)
+		a := answers[i]
+		if a.err != nil {
+			errs = append(errs, a.err)
 			continue
 		}
-		feed, err := parser.Parse(bytes.NewReader(res.Body))
+		feed, err := parser.Parse(bytes.NewReader(a.body))
 		if err != nil {
-			errs = append(errs, problem.Mark(problem.BadResponse, fmt.Errorf("parse %s: %w", fetch.Redact(u), err)))
+			errs = append(errs, unreadable(u, err))
 			continue
 		}
-		stale = stale || res.Stale
+		stale = stale || a.stale
 		out = append(out, entriesFromFeed(feed)...)
 	}
 	if len(errs) == len(urls) {
@@ -122,6 +133,11 @@ func fetchEntries(ctx context.Context, fc *fetch.Client, urls []string) ([]item,
 		slog.Warn("feeds: skipping feed", "err", err)
 	}
 	return out, stale, nil
+}
+
+// unreadable is the error for an answer that is no feed.
+func unreadable(url string, err error) error {
+	return problem.Mark(problem.BadResponse, fmt.Errorf("parse %s: %w", fetch.Redact(url), err))
 }
 
 // arrange shuffles the entries when shuffle_feeds is on.

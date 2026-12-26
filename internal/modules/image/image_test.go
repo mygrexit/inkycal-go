@@ -428,3 +428,25 @@ func TestWebPageInsteadOfAPictureIsABadResponse(t *testing.T) {
 		}
 	}
 }
+
+// The login page of a public Wi-Fi must not take the place of the last picture the
+// server sent, which is shown when the next update finds it down.
+func TestLoginPageDoesNotReplaceTheServersPicture(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, goimage.NewRGBA(goimage.Rect(0, 0, 4, 2))); err != nil {
+		t.Fatal(err)
+	}
+	fc := fetchtest.Client(t, fetchtest.Answers(buf.String(), "<html>Please log in</html>"))
+	load := func() (goimage.Image, bool, error) {
+		return post(t.Context(), fc, "http://example.com/", []string{"a"})
+	}
+	if _, stale, err := load(); stale || err != nil {
+		t.Fatalf("stale %v, %v", stale, err)
+	}
+	if _, _, err := load(); problem.Classify(err) != problem.BadResponse {
+		t.Errorf("login page: %v", err)
+	}
+	if img, stale, err := load(); err != nil || !stale || img.Bounds().Dx() != 4 {
+		t.Errorf("service down: stale %v, %v; want the last picture", stale, err)
+	}
+}

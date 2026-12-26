@@ -282,3 +282,23 @@ func TestAnswerThatIsNoFeedIsABadResponse(t *testing.T) {
 		t.Errorf("%v is %v, want %v", err, got, problem.BadResponse)
 	}
 }
+
+// The login page of a public Wi-Fi must not take the place of the last good copy, which
+// is shown when the next update finds the service down.
+func TestLoginPageDoesNotReplaceTheFeed(t *testing.T) {
+	const feed = `<rss version="2.0"><channel><title>N</title><item><title>A</title><description>b</description></item></channel></rss>`
+	fc := fetchtest.Client(t, fetchtest.Answers(feed, "<html>Please log in</html>"))
+	load := func() (int, bool, error) {
+		items, stale, err := fetchEntries(t.Context(), fc, []string{"https://example.com/rss"})
+		return len(items), stale, err
+	}
+	if n, stale, err := load(); n != 1 || stale || err != nil {
+		t.Fatalf("%d entries, stale %v, %v", n, stale, err)
+	}
+	if _, _, err := load(); problem.Classify(err) != problem.BadResponse {
+		t.Errorf("login page: %v", err)
+	}
+	if n, stale, err := load(); n != 1 || !stale || err != nil {
+		t.Errorf("service down: %d entries, stale %v, %v; want the last good copy", n, stale, err)
+	}
+}
