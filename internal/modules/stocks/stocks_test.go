@@ -1,12 +1,11 @@
 package stocks
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"reflect"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +29,7 @@ func TestNewTickers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		if got := m.(*Module).tickers; !reflect.DeepEqual(got, want) {
+		if got := m.(*Module).tickers; !slices.Equal(got, want) {
 			t.Errorf("%s: got %q want %q", raw, got, want)
 		}
 	}
@@ -136,7 +135,7 @@ func TestParseChart(t *testing.T) {
 	if q.Name != "Apple Inc." || q.Currency != "USD" || q.Precision != 2 || q.Index {
 		t.Errorf("meta %+v", q)
 	}
-	if !reflect.DeepEqual(q.Closes, []float64{330, 336.64, 341.5}) {
+	if !slices.Equal(q.Closes, []float64{330, 336.64, 341.5}) {
 		t.Errorf("closes %v (null skipped, live price last)", q.Closes)
 	}
 	if q.Previous() != 336.64 {
@@ -157,7 +156,7 @@ func TestParseChart(t *testing.T) {
 func TestSparkPoints(t *testing.T) {
 	pts := sparkPoints([]float64{1, 3, 2}, 100, 20)
 	want := [][2]int{{0, 20}, {50, 0}, {100, 10}}
-	if !reflect.DeepEqual(pts, want) {
+	if !slices.Equal(pts, want) {
 		t.Errorf("got %v want %v", pts, want)
 	}
 	flat := sparkPoints([]float64{5, 5}, 10, 20)
@@ -219,33 +218,32 @@ func TestDrawRowsOverflowAndRed(t *testing.T) {
 	}
 }
 
-// chartServer answers like Yahoo's chart endpoint for a few symbols.
-func chartServer(t *testing.T) *httptest.Server {
+// chartClient asks a server that answers like Yahoo's chart endpoint for a few symbols.
+func chartClient(t *testing.T) *fetch.Client {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sym := strings.TrimPrefix(r.URL.Path, "/")
+	return fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("range") != "1mo" {
 			http.Error(w, "range", http.StatusBadRequest)
 			return
 		}
+		sym := path.Base(r.URL.Path)
 		q, ok := sampleQuotes[sym]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}`)
+			testkit.Reply(w, `{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}`)
 			return
 		}
-		closes, _ := json.Marshal(q.Closes)
+		closes, err := json.Marshal(q.Closes)
+		if err != nil {
+			t.Error(err)
+		}
 		typ := "EQUITY"
 		if q.Index {
 			typ = "INDEX"
 		}
-		fmt.Fprintf(w, `{"chart":{"result":[{"meta":{"currency":%q,"symbol":%q,"instrumentType":%q,"shortName":%q,"priceHint":%d},"indicators":{"quote":[{"close":%s}]}}],"error":null}}`,
-			q.Currency, sym, typ, q.Name, q.Precision, closes)
+		testkit.Reply(w, fmt.Sprintf(`{"chart":{"result":[{"meta":{"currency":%q,"symbol":%q,"instrumentType":%q,"shortName":%q,"priceHint":%d},"indicators":{"quote":[{"close":%s}]}}],"error":null}}`,
+			q.Currency, sym, typ, q.Name, q.Precision, closes))
 	}))
-	old := yahooBaseURL
-	yahooBaseURL = srv.URL + "/"
-	t.Cleanup(func() { yahooBaseURL = old; srv.Close() })
-	return srv
 }
 
 func series(start float64, steps ...float64) []float64 {
@@ -275,14 +273,14 @@ func sampleRows(lang string) []row {
 }
 
 func TestGenerate(t *testing.T) {
-	chartServer(t)
+	fc := chartClient(t)
 	c := modulestest.Common(t, `{"size":[944,180],"padding_x":20,"padding_y":20,"fontsize":22,"language":"de"}`)
 	m, err := Def.New(c, json.RawMessage(`{"tickers":"AAPL, TSLA, NOPE"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")}
-	canvas, err := m.Generate(context.Background(), env)
+	env := &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fc}
+	canvas, err := m.Generate(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,14 +295,14 @@ func TestGenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := all.Generate(context.Background(), env); err == nil || !strings.Contains(err.Error(), "Not Found") {
+	if _, err := all.Generate(t.Context(), env); err == nil || !strings.Contains(err.Error(), "Not Found") {
 		t.Errorf("all tickers failing should be an error, got %v", err)
 	}
 }
 
 func TestPictures(t *testing.T) {
 	picture := modulestest.Pictures(t)
-	chartServer(t)
+	fc := chartClient(t)
 	for _, p := range []struct {
 		name, lang, tickers string
 		w, h                int
@@ -319,7 +317,7 @@ func TestPictures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		canvas, err := m.Generate(context.Background(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fetch.New("")})
+		canvas, err := m.Generate(t.Context(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fc})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -351,15 +349,7 @@ func TestOneRowStillShowsATicker(t *testing.T) {
 	c := render.NewCanvas(600, 30, render.FontDefault, 18)
 	rows := []row{{Symbol: "AAPL", Name: "Apple", Price: "1", Change: "+1%"}, {Symbol: "MSFT", Name: "Microsoft", Price: "2", Change: "+2%"}}
 	drawRows(c, rows, 18, "en")
-	black := 0
-	for x := range 60 {
-		for y := 0; y < c.H; y++ {
-			if b, _ := c.InkAt(x, y); b {
-				black++
-			}
-		}
-	}
-	if black == 0 {
+	if black, _ := modulestest.InkIn(c, 0, 0, 60, c.H); !black {
 		t.Error("first ticker symbol not drawn")
 	}
 }

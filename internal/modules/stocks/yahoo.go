@@ -11,10 +11,9 @@ import (
 	"inkycal/internal/fetch"
 )
 
-// yahooBaseURL is a variable so tests can point it at an httptest server.
-// The chart endpoint is unofficial (it is what Yahoo's own pages and yfinance use)
-// and may change or start refusing requests without notice.
-var yahooBaseURL = "https://query1.finance.yahoo.com/v8/finance/chart/"
+// baseURL is the chart endpoint. It is unofficial (it is what Yahoo's own pages and
+// yfinance use) and may change or start refusing requests without notice.
+const baseURL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 
 // quote is what one ticker shows: the last month of closes and the day's move.
 type quote struct {
@@ -78,7 +77,7 @@ type chartResponse struct {
 var minorUnits = map[string]string{"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ZAC": "ZAR", "ILA": "ILS"}
 
 func chartURL(ticker string) string {
-	return yahooBaseURL + url.PathEscape(ticker) + "?range=1mo&interval=1d"
+	return baseURL + url.PathEscape(ticker) + "?range=1mo&interval=1d"
 }
 
 // parseChart turns a chart response into a quote. Missing closes (holidays,
