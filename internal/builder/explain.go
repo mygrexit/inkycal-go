@@ -1,6 +1,9 @@
 package builder
 
-import "inkycal/internal/problem"
+import (
+	"inkycal/internal/fetch"
+	"inkycal/internal/problem"
+)
 
 // advice turns each kind of error into a sentence for someone who has never seen an
 // HTTP status code. Kinds missing here get no advice: the error itself is all there is.
@@ -23,3 +26,17 @@ var advice = map[problem.Kind]string{
 
 // explain is the advice for err, "" when there is nothing better to say than the error.
 func explain(err error) string { return advice[problem.Classify(err)] }
+
+// userError is an error as the builder shows it: secrets in URLs hidden, plus advice.
+func userError(err error) (msg, hint string) {
+	return fetch.RedactText(err.Error()), explain(err)
+}
+
+// userMessage is userError as one line for a plain-text error response.
+func userMessage(err error) string {
+	msg, hint := userError(err)
+	if hint != "" {
+		msg += " – " + hint
+	}
+	return msg
+}
