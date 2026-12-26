@@ -10,21 +10,7 @@ import (
 // password before the host, the query string (API keys) and path segments that are
 // tokens, as in the private calendar addresses of Google (private-…), iCloud, Outlook and
 // Nextcloud (public-calendars/…).
-func Redact(url string) string { return redact(url) }
-
-// urlInText and queryInText find what RedactText rewrites: URLs, and query strings
-// of anything else that looks like a path.
-var (
-	urlInText   = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
-	queryInText = regexp.MustCompile(`\?[^\s"'<>]+`)
-)
-
-// RedactText redacts every URL in a message, e.g. an error shown in the builder.
-func RedactText(msg string) string {
-	return queryInText.ReplaceAllString(urlInText.ReplaceAllStringFunc(msg, redact), "?…")
-}
-
-func redact(url string) string {
+func Redact(url string) string {
 	if i := strings.IndexByte(url, '?'); i >= 0 {
 		url = url[:i] + "?…"
 	}
@@ -49,6 +35,18 @@ func redact(url string) string {
 	return scheme + "://" + strings.Join(segs, "/")
 }
 
+// urlInText and queryInText find what RedactText rewrites: URLs, and query strings
+// of anything else that looks like a path.
+var (
+	urlInText   = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
+	queryInText = regexp.MustCompile(`\?[^\s"'<>]+`)
+)
+
+// RedactText redacts every URL in a message, e.g. an error shown in the builder.
+func RedactText(msg string) string {
+	return queryInText.ReplaceAllString(urlInText.ReplaceAllStringFunc(msg, Redact), "?…")
+}
+
 // secretIn returns the token a path segment starts with, "" for an ordinary segment.
 // After it may come an extension (".ics") or the text after the URL (":").
 func secretIn(prev, seg string) string {
@@ -56,7 +54,8 @@ func secretIn(prev, seg string) string {
 	if i := strings.IndexFunc(seg, func(r rune) bool { return !isTokenRune(r) }); i >= 0 {
 		tok = seg[:i]
 	}
-	if len(tok) > len("private-") && strings.HasPrefix(tok, "private-") || prev == "public-calendars" || len(tok) >= 16 && isToken(tok) {
+	random := len(tok) >= 16 && strings.ContainsFunc(tok, isLetter) && strings.ContainsFunc(tok, isDigit)
+	if random || prev == "public-calendars" || len(tok) > len("private-") && strings.HasPrefix(tok, "private-") {
 		return tok
 	}
 	return ""
@@ -91,22 +90,8 @@ func (r request) hideSecrets(answer string) string {
 	return answer
 }
 
-func isTokenRune(r rune) bool {
-	return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' || r == '_'
-}
+func isTokenRune(r rune) bool { return isLetter(r) || isDigit(r) || r == '-' || r == '_' }
 
-// isToken: letters, digits, - and _ only, with both letters and digits.
-func isToken(s string) bool {
-	letter, digit := false, false
-	for _, r := range s {
-		switch {
-		case !isTokenRune(r):
-			return false
-		case r >= '0' && r <= '9':
-			digit = true
-		case r != '-' && r != '_':
-			letter = true
-		}
-	}
-	return letter && digit
-}
+func isLetter(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }
+
+func isDigit(r rune) bool { return r >= '0' && r <= '9' }

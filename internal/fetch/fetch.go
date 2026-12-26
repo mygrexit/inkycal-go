@@ -28,9 +28,8 @@ type Client struct {
 }
 
 type Result struct {
-	Body      []byte
-	Stale     bool // served from cache because the request failed
-	FetchedAt time.Time
+	Body  []byte
+	Stale bool // served from cache because the request failed
 }
 
 // StatusError is returned for non-2xx responses.
@@ -44,6 +43,13 @@ type StatusError struct {
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: HTTP %d: %s", cmp.Or(e.Method, http.MethodGet), e.URL, e.Code, e.Body)
 }
+
+// BadResponseError is a response that cannot be used: too large, or not the JSON the
+// caller expects.
+type BadResponseError struct{ Err error }
+
+func (e *BadResponseError) Error() string { return e.Err.Error() }
+func (e *BadResponseError) Unwrap() error { return e.Err }
 
 // final reports whether err stays the same however often one asks: a wrong key or address.
 // Such an error is neither retried nor covered up with the cache.
@@ -81,9 +87,18 @@ func (r request) read(body []byte) error {
 		return nil
 	}
 	if err := r.parse(body); err != nil {
-		return fmt.Errorf("%s %s: %w", r.method, redact(r.url), &BadResponseError{Err: err})
+		return r.wrap(&BadResponseError{Err: err})
 	}
 	return nil
+}
+
+// wrap names the request in one of its errors, without the secrets of its address. A
+// url.Error quotes the whole address: only what it wraps is kept.
+func (r request) wrap(err error) error {
+	if ue, ok := errors.AsType[*neturl.Error](err); ok {
+		err = ue.Err
+	}
+	return fmt.Errorf("%s %s: %w", r.method, Redact(r.url), err)
 }
 
 // Get fetches url. On network errors, 5xx or 429 it retries and finally falls back to the cache.
@@ -103,7 +118,7 @@ func (c *Client) do(ctx context.Context, r request) (Result, error) {
 	key := r.cacheKey()
 	if c.FreshFor > 0 {
 		if cached, at, ok := c.load(key); ok && time.Since(at) < c.FreshFor && r.read(cached) == nil {
-			return Result{Body: cached, FetchedAt: at}, nil
+			return Result{Body: cached}, nil
 		}
 	}
 	body, err := c.fetch(ctx, r)
@@ -112,14 +127,14 @@ func (c *Client) do(ctx context.Context, r request) (Result, error) {
 	}
 	if err == nil {
 		c.store(key, body)
-		return Result{Body: body, FetchedAt: time.Now()}, nil
+		return Result{Body: body}, nil
 	}
 	if c.NoStale || final(err) {
 		return Result{}, err
 	}
 	if cached, at, ok := c.load(key); ok && r.read(cached) == nil {
-		slog.Warn("using cached response", "url", redact(r.url), "cached_at", at, "err", err)
-		return Result{Body: cached, Stale: true, FetchedAt: at}, nil
+		slog.Warn("using cached response", "url", Redact(r.url), "cached_at", at, "err", err)
+		return Result{Body: cached, Stale: true}, nil
 	}
 	return Result{}, err
 }
@@ -135,36 +150,20 @@ func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v 
 	return res.Stale, err
 }
 
-// BadResponseError is a response that cannot be used: too large, or not the JSON the
-// caller expects.
-type BadResponseError struct{ Err error }
-
-func (e *BadResponseError) Error() string { return e.Err.Error() }
-func (e *BadResponseError) Unwrap() error { return e.Err }
-
 func (c *Client) fetch(ctx context.Context, r request) ([]byte, error) {
-	attempts := max(c.Attempts, 1)
 	wait := c.Backoff
-	var lastErr error
-	for i := range attempts {
-		if i > 0 {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(wait):
-			}
-			wait *= 2
-		}
+	for try := 1; ; try++ {
 		body, err := c.once(ctx, r)
-		if err == nil {
-			return body, nil
+		if err == nil || final(err) || try >= c.Attempts || ctx.Err() != nil {
+			return body, err
 		}
-		lastErr = err
-		if final(err) || ctx.Err() != nil {
-			return nil, err
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
 		}
+		wait *= 2
 	}
-	return nil, lastErr
 }
 
 func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
@@ -174,10 +173,7 @@ func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, r.method, r.url, payload)
 	if err != nil {
-		if ue, ok := errors.AsType[*neturl.Error](err); ok {
-			err = fmt.Errorf("%s %s: %w", r.method, redact(r.url), ue.Err) // url.Error quotes the whole URL
-		}
-		return nil, err
+		return nil, r.wrap(err)
 	}
 	for k, vs := range r.header {
 		for _, v := range vs {
@@ -189,27 +185,20 @@ func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		if ue, ok := errors.AsType[*neturl.Error](err); ok {
-			err = fmt.Errorf("%s %s: %w", r.method, redact(r.url), ue.Err) // url.Error would log the API key
-		}
-		return nil, err
+		return nil, r.wrap(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // the answer is read, or lost already
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(body) > maxBody {
-		return nil, fmt.Errorf("%s %s: %w", r.method, redact(r.url), &BadResponseError{Err: fmt.Errorf("answer larger than %d MiB", maxBody>>20)})
+		return nil, r.wrap(&BadResponseError{Err: fmt.Errorf("answer larger than %d MiB", maxBody>>20)})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		snippet := r.hideSecrets(string(body))
 		snippet = snippet[:min(len(snippet), 200)]
-		method := r.method
-		if method == http.MethodGet {
-			method = "" // the zero value reads as GET
-		}
-		return nil, &StatusError{Method: method, URL: redact(r.url), Code: resp.StatusCode, Body: snippet}
+		return nil, &StatusError{Method: r.method, URL: Redact(r.url), Code: resp.StatusCode, Body: snippet}
 	}
 	return body, nil
 }
