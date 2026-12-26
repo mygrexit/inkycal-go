@@ -68,7 +68,7 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 	l := computeLayout(w, h, int(m.common.FontSize), m.showEvents, len(weeks))
 
 	var events []ical.Event
-	if m.showEvents && (len(m.urls) > 0 || len(m.files) > 0) {
+	if m.showEvents {
 		// One load covers both the month (event borders) and the next four weeks (list).
 		from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, env.Loc)
 		to := from.AddDate(0, 1, 0)
