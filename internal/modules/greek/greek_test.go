@@ -1,12 +1,9 @@
 package greek
 
 import (
-	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
-	"unicode"
 
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
@@ -31,10 +28,7 @@ func TestWordList(t *testing.T) {
 		if !render.HasGlyphs(render.FontDisplay, w.El) {
 			t.Errorf("%q: display font misses a glyph", w.El)
 		}
-		if w.Pic == "" {
-			continue
-		}
-		if isNumber(w.Pic) {
+		if w.Pic == "" || isDigits(w.Pic) {
 			continue
 		}
 		if !render.HasGlyphs(render.FontEmoji, w.Pic) {
@@ -86,7 +80,7 @@ func TestGenerate(t *testing.T) {
 	loc := testkit.Berlin(t)
 	for d := range 3 {
 		now := time.Date(2026, 10, 13+d, 6, 0, 0, 0, loc)
-		c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc})
+		c, err := m.Generate(t.Context(), &modules.Env{Now: now, Loc: loc})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,8 +94,4 @@ func TestGenerate(t *testing.T) {
 			t.Errorf("%s: black=%v colour=%v", w.El, black, colour)
 		}
 	}
-}
-
-func isNumber(s string) bool {
-	return strings.IndexFunc(s, func(r rune) bool { return !unicode.IsDigit(r) }) < 0
 }
