@@ -2,7 +2,7 @@
 import { h, button, icon, iconButton } from "./dom.js";
 import { api } from "./api.js";
 import { state } from "./state.js";
-import { coerce, display, optionLabel, selectRead, typed } from "./form.js";
+import { coerce, display, optionLabel, placeName, selectRead, typed } from "./form.js";
 
 const small = text => h("small", {}, text);
 
@@ -180,16 +180,25 @@ export function calendarHelp() {
 
 // ---------- places ----------
 
-// placeInput suggests towns while one is typed; onPick gets {location, latitude, longitude}.
+// placeInput suggests towns while one is typed; onPick gets {location, latitude, longitude}
+// and leaving: see fieldInput. A town that is only typed counts when it is the only one of
+// its name, else the list stays open and asks.
 export function placeInput(field, value, onPick, lang = "en") {
-  const id = `places-${field.key}`;
-  const results = h("div", { class: "places", role: "listbox", id, hidden: true });
-  let timer = 0, asked = 0;
+  const id = `places-${++choices}`;
+  // the cursor stays in the field while the list is used
+  const results = h("div", { class: "places", role: "listbox", id, hidden: true, onmousedown: e => e.preventDefault() });
+  let timer = 0, asked = 0, chosen = placeName(value, lang);
   const say = text => {
     results.hidden = false;
     results.replaceChildren(small(text));
   };
-  const search = async () => {
+  const pick = (p, leaving) => {
+    results.hidden = true;
+    asked++; // an answer on its way is too late
+    chosen = input.value = placeName(p.location, lang);
+    onPick({ location: p.location, latitude: Math.round(p.latitude * 1000) / 1000, longitude: Math.round(p.longitude * 1000) / 1000 }, leaving);
+  };
+  const search = async leaving => {
     const q = input.value.trim();
     if (q.length < 2) {
       results.hidden = true;
@@ -200,22 +209,26 @@ export function placeInput(field, value, onPick, lang = "en") {
       const places = await (await api("GET", `/api/geocode?q=${encodeURIComponent(q)}&lang=${encodeURIComponent(lang)}`)).json();
       if (mine !== asked) return;
       if (!places.length) return say("Nothing found. Try another spelling.");
+      if (leaving && places.length === 1) return pick(places[0], true);
       results.hidden = false;
-      results.replaceChildren(...places.map(p => button(p.label, () => {
-        results.hidden = true;
-        input.value = p.location;
-        onPick({ location: p.location, latitude: Math.round(p.latitude * 1000) / 1000, longitude: Math.round(p.longitude * 1000) / 1000 });
-      }, { role: "option" })));
+      results.replaceChildren(leaving ? small("Pick your town from the list:") : "", ...places.map(p => button(p.label, () => pick(p, false), { role: "option" })));
     } catch (err) {
-      if (mine === asked) say("Search failed: " + err.message);
+      if (mine === asked) say(err.message);
     }
   };
+  const left = e => {
+    if (el.contains(e.relatedTarget) || input.value === chosen) return;
+    clearTimeout(timer);
+    if (input.value.trim()) return search(true);
+    input.value = chosen; // a tile cannot do without
+    results.hidden = true;
+  };
   const input = h("input", {
-    type: "search", value: value || "", placeholder: "Start typing, e.g. Hamburg", role: "combobox", autocomplete: "off", data: { key: field.key },
+    type: "search", value: chosen, placeholder: "Start typing, e.g. Hamburg", role: "combobox", autocomplete: "off", data: { key: field.key },
     "aria-label": field.label, "aria-controls": id, "aria-autocomplete": "list",
     oninput: () => {
       clearTimeout(timer);
-      timer = setTimeout(search, 250);
+      timer = setTimeout(() => search(false), 250);
     },
     onkeydown: e => {
       if (e.key === "ArrowDown") {
@@ -224,7 +237,7 @@ export function placeInput(field, value, onPick, lang = "en") {
       } else if (e.key === "Enter") {
         e.preventDefault();
         const first = !results.hidden && results.querySelector("button");
-        first ? first.click() : search();
+        first ? first.click() : search(false);
       }
     },
   });
@@ -234,5 +247,6 @@ export function placeInput(field, value, onPick, lang = "en") {
     e.preventDefault();
     (e.target[to] || input).focus();
   });
-  return h("div", { class: "field place" }, h("span", {}, title(field)), h("div", { class: "with-icon" }, icon("pin"), input), results);
+  const el = h("div", { class: "field place", onfocusout: left }, h("span", {}, title(field)), h("div", { class: "with-icon" }, icon("pin"), input), results);
+  return el;
 }

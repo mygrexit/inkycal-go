@@ -82,6 +82,13 @@ export function partition(meta, values) {
   return { basic: shown.filter(f => !f.advanced), advanced: shown.filter(f => f.advanced) };
 }
 
+// placeName is a stored place in words: "Hamburg,DE" is "Hamburg, Germany".
+export function placeName(location, lang) {
+  const [, town, country] = String(location ?? "").match(/^(.*\S)\s*,\s*([A-Z]{2})$/) || [];
+  const language = String(lang).startsWith("de") ? "de" : "en"; // what the panel speaks
+  return town ? `${town}, ${new Intl.DisplayNames([language], { type: "region" }).of(country)}` : String(location ?? "");
+}
+
 // optionLabel is what a select shows for an option: a rendered example for date and
 // time formats, the field's own label, or the value.
 export function optionLabel(field, option, examples, lang) {

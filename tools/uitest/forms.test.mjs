@@ -186,7 +186,7 @@ test("Backspace on a button of the inspector does not delete the tile, on the ti
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await page.keyboard.press("Backspace");
   assert.equal(await page.locator(".tile").count(), 1);
-  await page.click(".tile");
+  await page.click(".tile", { position: { x: 10, y: 10 } });
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   assert.match(await page.locator(".tile").getAttribute("aria-label"), /row 3,/);
@@ -204,4 +204,37 @@ test("Ctrl+S in a grid field saves the typed number and leaves the cursor there"
   await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Saved"));
   assert.equal(saved().grid.columns, 6);
   assert.equal(await page.evaluate(() => document.activeElement.dataset.key), "columns");
+});
+
+const towns = {
+  hamb: [{ name: "Hamburg", label: "Hamburg, Germany", location: "Hamburg,DE", latitude: 53.55, longitude: 9.99 }],
+  berl: [{ name: "Berlin", label: "Berlin, Germany", location: "Berlin,DE", latitude: 52.52, longitude: 13.41 }],
+  neus: [{ name: "Neustadt", label: "Neustadt, Bavaria, Germany", location: "Neustadt,DE", latitude: 49.58, longitude: 10.61 }, { name: "Neustadt", label: "Neustadt, Hesse, Germany", location: "Neustadt,DE", latitude: 50.85, longitude: 9.11 }],
+};
+const findTowns = page => page.route("**/api/geocode**", r => r.fulfill({ json: towns[new URL(r.request().url()).searchParams.get("q").slice(0, 4).toLowerCase()] || [] }));
+const weather = () => ({ position: 1, name: "Weather", config: { cell: [0, 0, 12, 4], padding_x: 16, padding_y: 12, fontsize: 14, language: "en", provider: "open-meteo", location: "Hamburg,DE", latitude: 53.55, longitude: 9.99 } });
+
+test("a town that was typed but not picked is taken when there is only one, else asked for", async t => {
+  const { page, save, saved } = await open(t, base([weather()]));
+  await findTowns(page);
+  await page.click(".tile");
+  const town = page.locator("#inspector .place input");
+  assert.equal(await town.inputValue(), "Hamburg, Germany");
+  await town.fill("Berlin");
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() => document.querySelector("#inspector .place input").value === "Berlin, Germany");
+  await save();
+  assert.deepEqual([saved().modules[0].config.location, saved().modules[0].config.latitude], ["Berlin,DE", 52.52]);
+  await town.fill("Neustadt");
+  await page.locator("#inspector .more > summary").click();
+  await page.getByText("Pick your town from the list").waitFor();
+  await page.getByRole("option", { name: "Neustadt, Hesse, Germany" }).click();
+  await save();
+  assert.equal(saved().modules[0].config.latitude, 50.85);
+  await town.fill("Nowhere at all");
+  await page.keyboard.press("Tab");
+  await page.getByText("Nothing found").waitFor();
+  await town.fill("");
+  await page.keyboard.press("Tab");
+  assert.equal(await town.inputValue(), "Neustadt, Germany", "left empty, the town stays what it was");
 });

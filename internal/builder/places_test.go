@@ -55,7 +55,7 @@ func TestGeocodeGivesUp(t *testing.T) {
 		}
 		return nil, context.DeadlineExceeded
 	})
-	if rec := do(t, s, "GET", "/api/geocode?q=Berlin", "", true); rec.Code != http.StatusBadGateway {
+	if rec := do(t, s, "GET", "/api/geocode?q=Berlin", "", true); rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "http") {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

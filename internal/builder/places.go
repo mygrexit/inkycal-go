@@ -40,7 +40,7 @@ func (s *Server) geocode(_ http.ResponseWriter, r *http.Request) ([]byte, error)
 	ctx, cancel := context.WithTimeout(r.Context(), lookupTimeout)
 	defer cancel()
 	if _, err := s.cached.GetJSON(ctx, geocodeURL+"?"+v.Encode(), nil, &res); err != nil {
-		return nil, refuse(http.StatusBadGateway, "place search failed: "+err.Error())
+		return nil, refuse(http.StatusBadGateway, "The place search does not answer. Check the internet connection and try again.")
 	}
 	out := []place{}
 	for _, p := range res.Results {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coerce, display, flag, typed, visible, missing, question } from "./form.js";
+import { coerce, display, flag, typed, visible, missing, placeName, question } from "./form.js";
 
 test("coerce keeps JSON types: numeric select options stay numbers", () => {
   const sel = { kind: "select", options: [24, 12] };
@@ -138,4 +138,12 @@ test("question asks for the first thing a tile cannot do without", () => {
   assert.deepEqual(question(meta, { latitude: 1 }), { key: "urls", text: "Add: Feed addresses" });
   assert.equal(question(meta, { latitude: 1, urls: "http://a.test" }), null);
   assert.equal(question(undefined, {}), null, "a module the builder does not know");
+});
+
+test("placeName: a stored place in words, anything else as it is", () => {
+  assert.equal(placeName("Hamburg,DE", "en"), "Hamburg, Germany");
+  assert.equal(placeName("Bad Homburg, DE", "de"), "Bad Homburg, Deutschland");
+  assert.equal(placeName("2950159", "en"), "2950159"); // a city number of OpenWeatherMap
+  assert.equal(placeName("Berlin", "en"), "Berlin");
+  assert.equal(placeName(undefined, "en"), "");
 });

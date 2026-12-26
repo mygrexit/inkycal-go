@@ -34,9 +34,9 @@ export function edits(obj, key, done = commit) {
 export function moduleField(f, values) {
   const lang = values.language || "en";
   if (f.kind === "place") {
-    return placeInput(f, values[f.key], p => {
+    return placeInput(f, values[f.key], (p, leaving) => {
       Object.assign(values, { [f.key]: p.location, latitude: p.latitude, longitude: p.longitude });
-      commit();
+      commit({ typing: leaving });
     }, lang);
   }
   if (f.key !== "ical_urls") return fieldInput(f, values[f.key], edits(values, f.key), lang);
