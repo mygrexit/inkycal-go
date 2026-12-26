@@ -27,9 +27,10 @@ type fakeIT8951 struct {
 	failCmd uint16
 	closed  int
 	setVCOM []uint16
+	pauses  *pauses
 }
 
-func (b *fakeIT8951) log(s string) { b.ops = append(b.ops, s) }
+func (b *fakeIT8951) log(s string) { b.ops = append(b.pauses.appendTo(b.ops), s) }
 func (b *fakeIT8951) Open() error  { b.log("open"); return nil }
 func (b *fakeIT8951) Close() error { b.log("close"); b.closed++; return nil }
 func (b *fakeIT8951) SetReset(high bool) error {

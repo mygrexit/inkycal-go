@@ -22,6 +22,7 @@ type traceBus12 struct {
 	data      []byte
 	dataParts Part
 	busy      int
+	pauses    *pauses
 }
 
 func (b *traceBus12) flush() {
@@ -37,7 +38,13 @@ func (b *traceBus12) flush() {
 	b.data = nil
 }
 
-func (b *traceBus12) add(op string) { b.flush(); b.ops = append(b.ops, op) }
+func (b *traceBus12) add(op string) {
+	b.flush()
+	if !strings.HasPrefix(op, "cmd ") || !strings.HasSuffix(op, " 71") {
+		b.ops = b.pauses.appendTo(b.ops)
+	}
+	b.ops = append(b.ops, op)
+}
 
 func (b *traceBus12) Open() error  { b.add("open"); return nil }
 func (b *traceBus12) Close() error { b.add("close"); return nil }

@@ -13,12 +13,29 @@ import (
 	"inkycal/internal/render"
 )
 
+// pauses adds a driver's sleeps to an op log (session_test.go); nil logs none, like the
+// upstream traces. Pauses add up until the next operation that is not a status poll, so
+// the log pins the delay between two commands, not how a BUSY loop slices it.
+type pauses struct{ since time.Duration }
+
+func (p *pauses) sleep(d time.Duration) { p.since += d }
+
+func (p *pauses) appendTo(ops []string) []string {
+	if p == nil || p.since == 0 {
+		return ops
+	}
+	ops = append(ops, "wait "+p.since.String())
+	p.since = 0
+	return ops
+}
+
 // traceBus logs what a driver sends in the format of tools/epdtrace/trace.py:
 // consecutive data writes are merged, BUSY reads alternate 1, 0, 1, 0 …
 type traceBus struct {
-	ops  []string
-	data []byte
-	busy int
+	ops    []string
+	data   []byte
+	busy   int
+	pauses *pauses
 }
 
 func (b *traceBus) flush() {
@@ -34,7 +51,13 @@ func (b *traceBus) flush() {
 	b.data = nil
 }
 
-func (b *traceBus) add(op string) { b.flush(); b.ops = append(b.ops, op) }
+func (b *traceBus) add(op string) {
+	b.flush()
+	if op != "cmd 71" {
+		b.ops = b.pauses.appendTo(b.ops)
+	}
+	b.ops = append(b.ops, op)
+}
 
 func (b *traceBus) Open() error  { b.add("open"); return nil }
 func (b *traceBus) Close() error { b.add("close"); return nil }
