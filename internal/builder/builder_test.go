@@ -453,7 +453,12 @@ func TestGeocode(t *testing.T) {
 func TestCalendarTest(t *testing.T) {
 	ics := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:" + time.Now().Add(48*time.Hour).UTC().Format("20060102T150405Z") +
 		"\r\nDTEND:" + time.Now().Add(49*time.Hour).UTC().Format("20060102T150405Z") + "\r\nSUMMARY:Elternabend\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	down := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
 		switch r.URL.Path {
 		case "/good.ics":
 			w.Write([]byte(ics))
@@ -484,6 +489,12 @@ func TestCalendarTest(t *testing.T) {
 	}
 	if r, b := check("/gone.ics"); r.OK || !strings.Contains(r.Hint, "not found") {
 		t.Errorf("404: %s", b)
+	}
+	// it worked before, now the server is down: the cached copy must not count
+	down = true
+	s.live.Backoff = time.Millisecond
+	if r, b := check("/good.ics?token=SECRET"); r.OK || !strings.Contains(r.Error, "503") {
+		t.Errorf("server down: %s", b)
 	}
 	rec := do(t, s, "GET", "/api/catalog", "", true)
 	if !strings.Contains(rec.Body.String(), `"guides"`) || !strings.Contains(rec.Body.String(), "Google") {

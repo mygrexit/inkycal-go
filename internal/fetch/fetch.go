@@ -30,6 +30,7 @@ type Client struct {
 	Attempts int           // tries per request
 	Backoff  time.Duration // wait before the 2nd try, doubled each time
 	FreshFor time.Duration // > 0: a cached copy younger than this is served without a request (builder)
+	NoStale  bool          // a failed request is an error even with a cached copy (builder's address test)
 }
 
 type Result struct {
@@ -119,7 +120,7 @@ func (c *Client) do(ctx context.Context, r request) (Result, error) {
 		c.store(key, body)
 		return Result{Body: body, FetchedAt: time.Now()}, nil
 	}
-	if final(err) {
+	if c.NoStale || final(err) {
 		return Result{}, err
 	}
 	if cached, at, ok := c.load(key); ok && r.read(cached) == nil {
