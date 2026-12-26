@@ -12,37 +12,32 @@ import (
 	"inkycal/internal/render"
 )
 
-// APIURL is the joke endpoint; it answers with JSON when asked to.
-const APIURL = "https://icanhazdadjoke.com/"
+// apiURL answers with JSON when asked to.
+const apiURL = "https://icanhazdadjoke.com/"
 
 type Module struct {
 	common config.Common
-	url    string
 }
 
 // Def takes no module keys: upstream Jokes has none besides the shared ones.
 var Def = modules.Define(Meta, func(c config.Common, _ struct{}) (modules.Module, error) {
-	return &Module{common: c, url: APIURL}, nil
+	return &Module{common: c}, nil
 })
 
-type apiJoke struct {
-	ID     string `json:"id"`
-	Joke   string `json:"joke"`
-	Status int    `json:"status"`
-}
-
-func (m *Module) fetch(ctx context.Context, env *modules.Env) (string, error) {
+func fetchJoke(ctx context.Context, env *modules.Env) (string, error) {
 	h := http.Header{}
 	h.Set("Accept", "application/json")
 	// The API asks clients to identify themselves.
 	h.Set("User-Agent", "inkycal-go (https://github.com/aceinnolab/Inkycal)")
-	var j apiJoke
-	stale, err := env.Fetch.GetJSON(ctx, m.url, h, &j)
+	var answer struct {
+		Joke string `json:"joke"`
+	}
+	stale, err := env.Fetch.GetJSON(ctx, apiURL, h, &answer)
 	if err != nil {
 		return "", err
 	}
 	env.Stale = env.Stale || stale
-	joke := strings.TrimSpace(j.Joke)
+	joke := strings.TrimSpace(answer.Joke)
 	if joke == "" {
 		return "", errors.New("API returned no joke")
 	}
@@ -50,7 +45,7 @@ func (m *Module) fetch(ctx context.Context, env *modules.Env) (string, error) {
 }
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {
-	joke, err := m.fetch(ctx, env)
+	joke, err := fetchJoke(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -66,13 +61,11 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 // Jokes without such a split come back whole as setup.
 func split(joke string) (setup, punch string) {
 	joke = strings.ReplaceAll(joke, "\r", "")
-	if i := strings.IndexByte(joke, '\n'); i >= 0 {
-		s, p := clean(joke[:i]), clean(joke[i+1:])
-		if s != "" && p != "" {
-			return s, p
-		}
+	first, rest, _ := strings.Cut(joke, "\n")
+	if s, p := clean(first), clean(rest); s != "" && p != "" {
+		return s, p
 	}
-	for i := 0; i < len(joke); i++ {
+	for i := range len(joke) {
 		if joke[i] != '?' {
 			continue
 		}
