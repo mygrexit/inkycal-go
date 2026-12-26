@@ -116,18 +116,3 @@ func render(t time.Time, tok string, l locale) string {
 	}
 	return tok
 }
-
-// HumanizeDays renders a duration in days like Arrow's humanize(only_distance=True).
-func HumanizeDays(days int, lang string) string {
-	l := lookup(lang)
-	switch {
-	case days <= 1:
-		return l.day
-	case days < 7:
-		return fmt.Sprintf(l.days2, days)
-	case days < 14:
-		return l.week
-	default:
-		return fmt.Sprintf(l.weeks, days/7)
-	}
-}

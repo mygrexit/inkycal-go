@@ -10,8 +10,6 @@ type locale struct {
 	months, monthsShort [12]string
 	days, daysShort     [7]string // Monday first
 	ordinal             func(n int) string
-	day, days2          string // "a day", "%d days"
-	week, weeks         string // "a week", "%d weeks"
 }
 
 var locales = map[string]locale{
@@ -21,7 +19,6 @@ var locales = map[string]locale{
 		days:        [7]string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"},
 		daysShort:   [7]string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"},
 		ordinal:     englishOrdinal,
-		day:         "a day", days2: "%d days", week: "a week", weeks: "%d weeks",
 	},
 	"de": {
 		months:      [12]string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"},
@@ -29,7 +26,6 @@ var locales = map[string]locale{
 		days:        [7]string{"Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"},
 		daysShort:   [7]string{"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"},
 		ordinal:     func(n int) string { return strconv.Itoa(n) + "." },
-		day:         "ein Tag", days2: "%d Tage", week: "eine Woche", weeks: "%d Wochen",
 	},
 }
 

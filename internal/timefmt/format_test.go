@@ -64,18 +64,3 @@ func TestFormatMidnightAndNoon12h(t *testing.T) {
 		t.Errorf("noon: %q", got)
 	}
 }
-
-func TestHumanizeDays(t *testing.T) {
-	cases := []struct {
-		days       int
-		lang, want string
-	}{
-		{1, "en", "a day"}, {3, "en", "3 days"}, {7, "en", "a week"}, {15, "en", "2 weeks"},
-		{1, "de", "ein Tag"}, {3, "de", "3 Tage"}, {8, "de", "eine Woche"}, {21, "de", "3 Wochen"},
-	}
-	for _, c := range cases {
-		if got := HumanizeDays(c.days, c.lang); got != c.want {
-			t.Errorf("HumanizeDays(%d,%q) = %q, want %q", c.days, c.lang, got, c.want)
-		}
-	}
-}
