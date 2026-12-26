@@ -5,6 +5,9 @@
 // middle of a Tab or a click on something else; switches and lists do it at once.
 export const typed = field => field.kind !== "bool" && field.kind !== "select";
 
+// Addresses are separated by a new line or a comma, but may have commas of their own
+// ("?types=1,2"). Such a list is stored as an array: in a text the panel splits at each one.
+const betweenURLs = /\n|,\s|,(?=[a-z][a-z0-9+.-]*:\/\/)/i;
 const isList = kind => kind === "url_list" || kind === "text_list";
 
 // coerce turns an input's value into the settings.json value; undefined removes the key.
@@ -24,7 +27,8 @@ export function coerce(field, raw) {
     }
   }
   if (isList(field.kind)) {
-    const items = String(raw).split("\n").map(s => s.trim()).filter(Boolean);
+    const items = String(raw).split(field.kind === "url_list" ? betweenURLs : "\n").map(s => s.trim()).filter(Boolean);
+    if (field.kind === "url_list" && items.some(s => s.includes(","))) return items;
     return items.length ? items.join(", ") : undefined;
   }
   const s = String(raw ?? "").trim();

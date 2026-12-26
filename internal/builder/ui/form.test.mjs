@@ -23,6 +23,17 @@ test("lists are one entry per line in the form and comma-separated in settings.j
   assert.equal(coerce({ kind: "text_list" }, ""), undefined);
 });
 
+test("an address keeps its own commas, two on one line stay two", () => {
+  const f = { kind: "url_list" };
+  const url = "https://abfall.example/ics?street=12&types=1,2,3";
+  assert.deepEqual(coerce(f, url), [url]);
+  assert.equal(display(f, [url]), url);
+  const typed = display(f, [url, "https://b.example/x.ics"]) + "\nhttps://c.example/y.ics"; // a third line added
+  assert.deepEqual(coerce(f, typed), [url, "https://b.example/x.ics", "https://c.example/y.ics"]);
+  assert.equal(coerce(f, "https://a.ics,https://b.ics, webcal://c.ics"), "https://a.ics, https://b.ics, webcal://c.ics");
+  assert.equal(coerce({ kind: "text_list" }, "AAPL, MSFT\nSAP"), "AAPL, MSFT, SAP");
+});
+
 test("typed fields report their change on the way out, choices at once", () => {
   for (const kind of ["text", "secret", "url", "url_list", "text_list", "number", "multiline"]) assert.equal(typed({ kind }), true, kind);
   for (const kind of ["bool", "select"]) assert.equal(typed({ kind }), false, kind);
