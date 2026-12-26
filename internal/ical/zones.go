@@ -1,5 +1,30 @@
 package ical
 
+import (
+	"strings"
+	"time"
+)
+
+// mapTZID resolves a TZID: quotes are stripped (RFC 5545 allows quoted values), Windows names are
+// mapped, IANA names are loaded (also with a "/mozilla.org/…/Europe/Berlin" style prefix), and
+// anything else (e.g. Outlook's "Customized Time Zone") is taken as the device's local zone.
+func mapTZID(s string) *time.Location {
+	s = strings.TrimSpace(strings.Trim(strings.TrimSpace(s), `"`))
+	if name, ok := windowsZones[s]; ok {
+		s = name
+	}
+	if loc, err := time.LoadLocation(s); err == nil && s != "" && s != "Local" {
+		return loc
+	}
+	parts := strings.Split(s, "/")
+	for i := range len(parts) - 1 { // the longest name first: America/Indiana/Knox
+		if loc, err := time.LoadLocation(strings.Join(parts[i:], "/")); err == nil {
+			return loc
+		}
+	}
+	return time.Local
+}
+
 // windowsZones maps the time zone names of Windows, which Outlook and Exchange write as
 // TZID, to IANA names. Generated from win_tz in tzlocal/windows_tz.py of the PyPI package
 // tzlocal 5.4.5, which takes it from windowsZones.xml of the Unicode CLDR.

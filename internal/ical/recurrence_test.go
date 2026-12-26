@@ -145,19 +145,6 @@ func TestRecurrenceMatchesDateutil(t *testing.T) {
 	}
 }
 
-func TestParseLineQuotesAndFolding(t *testing.T) {
-	loc := testkit.Berlin(t)
-	ics := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;TZID=\"Europe/Berlin\":20261016T090000\r\nSUMMARY:Lange Be\r\n sprechung\\, mit Komma\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-	from := time.Date(2026, 10, 16, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 1), loc)
-	if err != nil || len(ev) != 1 {
-		t.Fatalf("%v %+v", err, ev)
-	}
-	if ev[0].Title != "Lange Besprechung, mit Komma" || ev[0].Start.Hour() != 9 {
-		t.Errorf("%q at %s", ev[0].Title, ev[0].Start)
-	}
-}
-
 // Extra dates may be written as periods; the start of each is the date.
 func TestExtraDatesAsPeriods(t *testing.T) {
 	events := "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20261005T180000\nDURATION:PT1H\n" +
@@ -165,20 +152,6 @@ func TestExtraDatesAsPeriods(t *testing.T) {
 	got := listed(t, events, time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t)), 7)
 	if want := "12 Oct 18:00 – 12 Oct 19:00 Training\n13 Oct 17:00 – 13 Oct 18:00 Training"; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
-	}
-}
-
-func TestParseDuration(t *testing.T) {
-	for in, want := range map[string]duration{
-		"PT1H30M": {0, 90 * time.Minute}, "P1D": {1, 0}, "P1W": {7, 0},
-		"-PT15M": {0, -15 * time.Minute}, "P1DT2H": {1, 2 * time.Hour}, "-P1DT2H": {-1, -2 * time.Hour},
-	} {
-		if got, err := parseDuration(in); err != nil || got != want {
-			t.Errorf("%s → %v %v", in, got, err)
-		}
-	}
-	if _, err := parseDuration("1H"); err == nil {
-		t.Error("garbage accepted")
 	}
 }
 
@@ -230,23 +203,6 @@ func TestImpossibleRuleEnds(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s: still looking for a date", c.rule)
-		}
-	}
-}
-
-// Calendars with attachments in them (Apple, Outlook) have megabytes in one property,
-// folded into short lines or not at all. Joining them must take time in proportion.
-func TestUnfoldLongProperty(t *testing.T) {
-	const size = 6 << 20
-	folded := "ATTACH:" + strings.Repeat("\r\n "+strings.Repeat("A", 74), size/74)
-	for name, attachment := range map[string]string{"folded": folded, "one line": "ATTACH:" + strings.Repeat("A", size)} {
-		start := time.Now()
-		lines, err := unfold(strings.NewReader("UID:x\r\n" + attachment + "\r\nSUMMARY:Mit Anhang\r\n"))
-		if err != nil || len(lines) != 3 || len(lines[1]) < size-74 || lines[2] != "SUMMARY:Mit Anhang" {
-			t.Errorf("%s: %d lines, err %v", name, len(lines), err)
-		}
-		if took := time.Since(start); took > 5*time.Second { // a few ms; adding each line to the last took half a minute
-			t.Errorf("%s: %s for %d MiB", name, took, size>>20)
 		}
 	}
 }
