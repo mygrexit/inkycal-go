@@ -185,3 +185,28 @@ func TestDaysWithTheSameTextStayApart(t *testing.T) {
 		t.Error("the second Monday is listed without its day")
 	}
 }
+
+// On a tile with room for one event, the event says more than "+ 2 more".
+func TestSmallTileShowsAnEvent(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	picture := func(h, fontSize int, title string) string {
+		common := modulestest.Common(t, fmt.Sprintf(`{"size":[1200,%d],"fontsize":%d,"language":"en"}`, h, fontSize))
+		mod, err := Def.New(common, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := render.NewCanvas(1200, h, render.FontDefault, fontSize)
+		events := []ical.Event{{Title: title}, {Title: "Chor"}}
+		for i := range events {
+			events[i].Start = now.Add(time.Hour)
+			events[i].End = now.Add(2 * time.Hour)
+		}
+		mod.(*Module).drawEvents(c, computeLayout(c.W, c.H, fontSize, true, 5), now, events)
+		return string(c.Black.Pix)
+	}
+	for _, fontSize := range []int{34, 40, 60} {
+		if picture(Meta.MinH, fontSize, "A") == picture(Meta.MinH, fontSize, "B") {
+			t.Errorf("%d px: the first event is not shown", fontSize)
+		}
+	}
+}

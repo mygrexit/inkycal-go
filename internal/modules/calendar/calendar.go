@@ -181,7 +181,8 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 		return
 	}
 
-	// Place rows top to bottom until the area is full (keeping a line for the overflow count).
+	// Place rows top to bottom until the area is full, keeping a line for the overflow count
+	// unless that would leave no event at all.
 	type placed struct {
 		row      eventRow
 		y        int
@@ -199,7 +200,7 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 		if i < len(rows)-1 {
 			reserve = rowH
 		}
-		if y+rowH+reserve > bottom {
+		if i > 0 && y+rowH+reserve > bottom {
 			break
 		}
 		out = append(out, placed{r, y, newGroup})
@@ -244,7 +245,7 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 			c.RoundedRect(t, top+t, c.W-2*t, h-2*t, l.Body/2-t, render.InkColour)
 		}
 	}
-	if rest := len(rows) - len(out); rest > 0 {
+	if rest := len(rows) - len(out); rest > 0 && out[len(out)-1].y+2*rowH <= bottom {
 		more := i18n.T(lang, "more", rest)
 		c.Text(xTime, y+(rowH+capH)/2, more, small, render.InkBlack)
 	}
