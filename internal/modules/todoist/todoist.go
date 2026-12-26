@@ -31,11 +31,7 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if token == "" {
 		return nil, modules.Missing("api_key")
 	}
-	m := &Module{common: c, token: token, filter: []string(rc.ProjectFilter), showPriority: true}
-	if rc.ShowPriority != nil {
-		m.showPriority = bool(*rc.ShowPriority)
-	}
-	return m, nil
+	return &Module{common: c, token: token, filter: rc.ProjectFilter, showPriority: rc.ShowPriority.Or(true)}, nil
 })
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {

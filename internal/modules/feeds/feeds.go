@@ -46,16 +46,12 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if len(rc.FeedURLs) == 0 {
 		return nil, modules.Missing("feed_urls")
 	}
-	m := &Module{
+	return &Module{
 		common:  c,
-		urls:    []string(rc.FeedURLs),
-		shuffle: true,
+		urls:    rc.FeedURLs,
+		shuffle: rc.ShuffleFeeds.Or(true),
 		rnd:     rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15)),
-	}
-	if rc.ShuffleFeeds != nil {
-		m.shuffle = bool(*rc.ShuffleFeeds)
-	}
-	return m, nil
+	}, nil
 })
 
 // item is one feed entry as drawn: headline, summary and the feed it came from.

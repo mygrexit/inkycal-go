@@ -44,7 +44,7 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	m := &Module{
 		common:        c,
 		weekStart:     time.Monday,
-		showEvents:    true,
+		showEvents:    rc.ShowEvents.Or(true),
 		urls:          []string(rc.ICalURLs),
 		files:         []string(rc.ICalFiles),
 		dateFormat:    "D MMM",
@@ -55,9 +55,6 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	}
 	if strings.EqualFold(rc.WeekStartsOn, "Sunday") {
 		m.weekStart = time.Sunday
-	}
-	if rc.ShowEvents != nil {
-		m.showEvents = bool(*rc.ShowEvents)
 	}
 	if rc.DateFormat != "" {
 		m.dateFormat = rc.DateFormat

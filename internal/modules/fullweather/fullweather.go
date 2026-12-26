@@ -49,7 +49,7 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	s := settings{
 		Fahrenheit: strings.EqualFold(strings.TrimSpace(rc.TempUnit), "fahrenheit"),
 		Wind:       parseWindUnit(rc.WindUnit),
-		Gusts:      rc.WindGusts == nil || bool(*rc.WindGusts),
+		Gusts:      rc.WindGusts.Or(true),
 		MinMax:     bool(rc.MinMaxAnnotations),
 		Hour12:     int(rc.HourFormat) == 12,
 		Lang:       lang,

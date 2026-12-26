@@ -116,6 +116,15 @@ func (f *FlexBool) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// Or is the switch's value, or def when the key is not set: for a *FlexBool in a module's
+// config whose default is on.
+func (f *FlexBool) Or(def bool) bool {
+	if f == nil {
+		return def
+	}
+	return bool(*f)
+}
+
 // StringList accepts "a, b" (comma separated), ["a","b"] and null.
 type StringList []string
 
