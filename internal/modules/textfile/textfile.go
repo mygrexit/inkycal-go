@@ -311,11 +311,12 @@ func count(ps []para) int {
 func draw(c *render.Canvas, ps []para, size int, lang string) {
 	m := newMetrics(c, size)
 	lines, next, _ := layout(c, ps, m, c.H)
-	rest := count(ps[next:])
-	if rest > 0 {
-		// leave room for the "+ n more" line and lay out again
-		lines, next, _ = layout(c, ps, m, c.H-m.step)
-		rest = count(ps[next:])
+	rest := 0
+	if count(ps[next:]) > 0 {
+		// Keep a line for "+ n more", unless that would leave no text at all.
+		if fewer, next, _ := layout(c, ps, m, c.H-m.step); len(fewer) > 0 || len(lines) == 0 {
+			lines, rest = fewer, count(ps[next:])
+		}
 	}
 	for _, l := range lines {
 		if l.Marker != "" {

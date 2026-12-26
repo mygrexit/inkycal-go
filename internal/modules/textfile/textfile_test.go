@@ -115,6 +115,18 @@ func TestDrawCountsRest(t *testing.T) {
 	}
 }
 
+// On a tile with room for one line, the line says more than "+ 3 more lines".
+func TestSmallTileShowsALine(t *testing.T) {
+	picture := func(text string) string {
+		c := render.NewCanvas(300, 40, render.FontRegular, 20)
+		draw(c, parse(text+"\nzwei\ndrei"), 20, "en")
+		return string(c.Black.Pix)
+	}
+	if picture("Milch") == picture("Brot") {
+		t.Error("the first line is not shown")
+	}
+}
+
 func TestGenerateLocalAndRemote(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "notes.txt")
