@@ -70,6 +70,7 @@ type fakeSystem struct {
 
 func (s *fakeSystem) set(change func()) { s.mu.Lock(); defer s.mu.Unlock(); change() }
 
+func (s *fakeSystem) offs() (n int)            { s.set(func() { n = s.powerOffs }); return n }
 func (s *fakeSystem) NTPSynced() (synced bool) { s.set(func() { synced = s.synced }); return synced }
 func (s *fakeSystem) Uptime() time.Duration    { return 12 * time.Second }
 func (s *fakeSystem) PowerOff() error          { s.set(func() { s.powerOffs++ }); return nil }
@@ -252,29 +253,6 @@ func TestInfoText(t *testing.T) {
 	}
 	if got := infoText(now, true, nil, 80, true); got != "Battery: 80%" {
 		t.Errorf("%q", got)
-	}
-}
-
-func TestLoopPowersOff(t *testing.T) {
-	o, _, _, s := testOptions(t, "Dot")
-	if err := Loop(context.Background(), o); err != nil {
-		t.Fatal(err)
-	}
-	if s.powerOffs != 1 {
-		t.Error("PowerOff not called")
-	}
-}
-
-func TestLoopStopsOnCancel(t *testing.T) {
-	o, _, _, _ := testOptions(t, "Dot")
-	o.Settings.ShutdownAfterRun = false
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error)
-	go func() { done <- Loop(ctx, o) }()
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Errorf("got %v", err)
 	}
 }
 

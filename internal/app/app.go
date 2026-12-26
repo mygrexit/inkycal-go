@@ -69,17 +69,48 @@ func Loop(ctx context.Context, o *Options) error {
 		if err != nil && ctx.Err() == nil {
 			slog.Error("cycle failed", "err", err)
 		}
-		if res.PowerOff {
-			slog.Info("powering off", "wake", res.Wake.Format(time.RFC3339))
+		powerOff := res.PowerOff
+		if !powerOff {
+			if powerOff, err = o.sleep(ctx, res.Wake); err != nil {
+				return err
+			}
+		}
+		if powerOff {
+			slog.Info("powering off")
 			return o.System.PowerOff()
 		}
-		wait := res.Wake.Sub(o.Now())
-		slog.Info("sleeping until next update", "wait", wait.Round(time.Second))
+	}
+}
+
+// sleep waits for the update at wake and reports whether the device can power off instead.
+//
+// It looks around every minute: what keeps a battery device on (USB power, the maintenance
+// file, a failed alarm) may be gone, and NTP may have corrected the clock wake was computed
+// with. Until the next update that would cost up to a day of battery, or the update itself.
+func (o *Options) sleep(ctx context.Context, wake time.Time) (powerOff bool, err error) {
+	slog.Info("sleeping until next update", "wake", wake.Format(time.RFC3339))
+	for {
+		now := o.Now().In(o.Loc)
+		if next := nextWake(o.Settings, now); next.Before(wake) { // the clock was ahead
+			wake = next
+		}
+		if !now.Before(wake) {
+			return false, nil
+		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
+			return false, ctx.Err()
+		case <-time.After(min(wake.Sub(now), time.Minute)):
 		}
+		if wake.Sub(o.Now()) < minSleep || o.staysOn(ctx) {
+			continue
+		}
+		if err := o.PiSugar.SetAlarm(ctx, wake, alarmEveryDay); err != nil {
+			slog.Debug("still no wake-up alarm, staying on", "err", err)
+			continue
+		}
+		slog.Info("nothing keeps the device on any more", "wake", wake.Format(time.RFC3339))
+		return true, nil
 	}
 }
 
