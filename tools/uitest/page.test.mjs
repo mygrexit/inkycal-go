@@ -1,0 +1,142 @@
+// The page: drag and drop, the keyboard, the gallery, the assistant.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { open, text, base } from "./open.mjs";
+
+const cellsOf = page => page.evaluate(async () => (await import("./state.js")).cells());
+const center = async (page, sel) => { await page.locator(sel).first().scrollIntoViewIfNeeded(); const b = await page.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2, b]; };
+async function drag(page, from, to, { drop = true } = {}) {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(from[0] + 8, from[1] + 8, { steps: 3 });
+  await page.mouse.move(...to, { steps: 12 });
+  await page.waitForTimeout(120);
+  if (drop) { await page.mouse.up(); await page.waitForTimeout(350); }
+}
+const three = () => base([text([0, 0, 12, 4]), text([0, 4, 12, 6], 2), text([0, 10, 12, 6], 3)]);
+
+test("dragging a tile past its neighbour swaps them, one undo brings them back", async t => {
+  const { page } = await open(t, three());
+  const [x, y, b] = await center(page, ".tile");
+  await drag(page, [x, y], [x, y + b.height * 1.5]);
+  assert.deepEqual(await cellsOf(page), [[0, 6, 12, 4], [0, 0, 12, 6], [0, 10, 12, 6]]);
+  await page.keyboard.press("Control+z");
+  assert.deepEqual(await cellsOf(page), [[0, 0, 12, 4], [0, 4, 12, 6], [0, 10, 12, 6]]);
+  assert.equal(await page.locator("#undo").isDisabled(), true);
+});
+
+test("Escape in the middle of a drag puts everything back and is no undo step", async t => {
+  const { page } = await open(t, three());
+  const [x, y, b] = await center(page, ".tile");
+  await drag(page, [x, y], [x, y + b.height * 1.5], { drop: false });
+  assert.notDeepEqual((await cellsOf(page))[1], [0, 4, 12, 6]);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  assert.deepEqual(await cellsOf(page), [[0, 0, 12, 4], [0, 4, 12, 6], [0, 10, 12, 6]]);
+  assert.equal(await page.locator("#undo").isDisabled(), true);
+  assert.equal(await page.locator("#hand").isVisible(), false);
+  assert.equal(await page.evaluate(() => document.body.className.includes("arranging")), false, "the page picture is back");
+});
+
+test("a picture dragged from the gallery becomes a tile where it is dropped", async t => {
+  const { page, save, saved } = await open(t, base([text([0, 0, 12, 4])]));
+  const p = await page.locator("#page").boundingBox();
+  await drag(page, (await center(page, "[data-module=Greek] .sheet")).slice(0, 2), [p.x + p.width / 2, p.y + p.height * 0.6]);
+  const cells = await cellsOf(page);
+  assert.equal(cells.length, 2);
+  assert.ok(cells[1][1] >= 5 && cells[1][1] <= 11, `${cells[1]}`);
+  await save();
+  assert.equal(saved().modules[1].name, "Greek");
+  assert.ok(saved().modules[1].config.size[0] > 0);
+});
+
+test("dropped beside the page nothing is added", async t => {
+  const { page } = await open(t, base([text([0, 0, 12, 4])]));
+  await drag(page, (await center(page, "[data-module=Greek] .sheet")).slice(0, 2), [420, 500]);
+  assert.equal(await page.locator(".tile").count(), 1);
+  assert.equal(await page.locator("#undo").isDisabled(), true);
+});
+
+test("a tile dropped on the bin is removed", async t => {
+  const { page } = await open(t, three());
+  const bin = await center(page, "#bin");
+  await drag(page, (await center(page, ".tile")).slice(0, 2), bin.slice(0, 2));
+  assert.deepEqual(await cellsOf(page), [[0, 4, 12, 6], [0, 10, 12, 6]]);
+  await page.keyboard.press("Control+z");
+  assert.equal((await cellsOf(page)).length, 3);
+  assert.deepEqual((await cellsOf(page))[0], [0, 0, 12, 4], "undo has the place from before the drag");
+});
+
+test("a pulled edge takes room from the neighbour down to its minimum", async t => {
+  const { page } = await open(t, three());
+  await page.click(".tile");
+  const [x, y, b] = await center(page, ".tile.selected .handle[data-edge=s]");
+  const p = await page.locator("#page").boundingBox();
+  await drag(page, [x, y], [x, y + p.height / 16 * 2]);
+  assert.deepEqual(await cellsOf(page), [[0, 0, 12, 6], [0, 6, 12, 4], [0, 10, 12, 6]]);
+});
+
+test("arrow keys go past a neighbour, Ctrl+D copies, Ctrl+K finds", async t => {
+  const { page } = await open(t, base([text([0, 0, 12, 4], 1, { text: "mine", fontsize: 31 }), text([0, 4, 12, 4], 2)]));
+  await page.click(".tile");
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await cellsOf(page), [[0, 4, 12, 4], [0, 0, 12, 4]]);
+  await page.keyboard.press("Control+d");
+  assert.equal(await page.locator(".tile").count(), 3);
+  assert.equal(await page.locator("#inspector textarea").first().inputValue(), "mine");
+  assert.equal(await page.evaluate(async () => (await import("./state.js")).modules()[2].config.fontsize), 31, "a size set by hand is copied");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("add greek");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator(".tile").count(), 4);
+});
+
+test("several addresses pasted into one row become rows", async t => {
+  const feeds = { position: 1, name: "Feeds", config: { cell: [0, 0, 12, 4], padding_x: 16, padding_y: 12, fontsize: 14, language: "en" } };
+  const { page, save, saved } = await open(t, base([feeds]));
+  await page.click(".tile", { position: { x: 10, y: 10 } });
+  await page.locator("[data-key=feed_urls-0]").fill("http://a.test/1, http://a.test/2");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.locator("#inspector .entry").count(), 3);
+  assert.equal(await page.locator("[data-key=feed_urls-1]").inputValue(), "http://a.test/2");
+  await page.getByRole("button", { name: "Remove this one" }).first().click();
+  await save();
+  assert.equal(saved().modules[0].config.feed_urls, "http://a.test/2");
+});
+
+test("the assistant asks for the town once and fills every weather tile", async t => {
+  const w = (position, cell, name) => ({ position, name, config: { cell, padding_x: 16, padding_y: 12, fontsize: 14, language: "en", provider: "open-meteo" } });
+  const { page, save, saved } = await open(t, base([w(1, [0, 0, 12, 4], "Weather"), w(2, [0, 4, 12, 8], "Fullweather")]));
+  await page.route("**/api/geocode**", r => r.fulfill({ json: [{ name: "Hamburg", label: "Hamburg, Germany", location: "Hamburg,DE", latitude: 53.55073, longitude: 9.99302 }] }));
+  await page.click("#wizard-open");
+  for (let i = 0; i < 2; i++) await page.click("#wizard-next");
+  assert.equal(await page.locator("#wizard .place").count(), 1);
+  await page.locator("#wizard .place input").pressSequentially("Hamb");
+  await page.getByRole("option", { name: "Hamburg, Germany" }).click();
+  await page.click("#wizard-next");
+  await page.click("#wizard-next");
+  await save();
+  for (const m of saved().modules) assert.deepEqual([m.config.location, m.config.latitude, m.config.longitude], ["Hamburg,DE", 53.551, 9.993]);
+});
+
+test("what a tile still needs is one click away, also after saving", async t => {
+  const todo = { position: 1, name: "Todoist", config: { cell: [0, 0, 12, 4], padding_x: 16, padding_y: 12, fontsize: 14, language: "en" } };
+  const { page } = await open(t, base([todo]));
+  await page.getByRole("button", { name: "Enter the Todoist API token" }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), "api_key");
+  await page.click("#save");
+  await page.locator("#toast button").click();
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), "api_key");
+});
+
+test("update times: hours are tapped, the last one stays", async t => {
+  const { page, save, saved } = await open(t, base([text([0, 0, 12, 4])], { update_times: ["06:00"] }));
+  await page.click("[data-key=hour-18]");
+  await save();
+  assert.deepEqual(saved().update_times, ["06:00", "18:00"]);
+  await page.click("[data-key=hour-18]");
+  await page.click("[data-key=hour-6]");
+  await save();
+  assert.deepEqual(saved().update_times, ["06:00"]);
+});

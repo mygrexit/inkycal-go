@@ -6,7 +6,7 @@ ARCH    ?= arm64
 GOFMT   := $(shell go env GOROOT)/bin/gofmt
 GODIRS  := cmd internal tools deploy
 
-.PHONY: setup dev test lint format check bench wakebench build-arm64 build-armv7 build-armv6 release deploy
+.PHONY: setup dev test lint format check uitest bench wakebench build-arm64 build-armv7 build-armv6 release deploy
 
 setup:
 	go mod download
@@ -37,6 +37,11 @@ check: lint
 	go test ./...
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 	node --test internal/builder/ui/*.test.mjs
+
+# The builder in a real browser (needs Playwright, see tools/uitest).
+uitest:
+	go build -o tmp/uitest/$(BIN) ./cmd/inkycal
+	INKYCAL_BIN=tmp/uitest/$(BIN) node --test --test-concurrency=4 tools/uitest/*.test.mjs
 
 # In-process benchmarks of the wake path; compare two runs with benchstat.
 bench:
