@@ -80,6 +80,7 @@ func buildItems(today time.Time, days int, events []ical.Event, dateFmt, lang st
 type row struct {
 	isDate bool
 	text   string
+	lines  []string // an event's title, wrapped
 	start  time.Time
 	allDay bool
 	col    int
@@ -89,18 +90,24 @@ type row struct {
 // layout places items into columns: a date header is never left alone at the bottom of a
 // column, and a column that starts with an event repeats the current date header.
 func layout(items []item, cv *render.Canvas, lh, colH, cols, titleWidth int) []row {
-	height := func(it item) int {
+	var st render.Style
+	st.Font, st.Size = cv.Font()
+	// A title may fill a column below its date but not more: a longer one would fit
+	// nowhere and end the list.
+	most := max(1, colH/lh-1)
+	wrap := func(it item) []string {
 		if it.isDate {
-			return lh
+			return nil
 		}
-		return max(1, len(cv.Wrap(it.title, titleWidth))) * lh
+		return cv.Clip(cv.Wrap(it.title, titleWidth), most, st, titleWidth)
 	}
+	height := func(it item) int { return max(1, len(wrap(it))) * lh }
 	var rows []row
 	col, y := 0, 0
 	lastDate := ""
 	for i, it := range items {
 		h := height(it)
-		force := it.isDate && i+1 < len(items) && !items[i+1].isDate && y+h+height(items[i+1]) > colH
+		force := it.isDate && y > 0 && i+1 < len(items) && !items[i+1].isDate && y+h+height(items[i+1]) > colH
 		if force || y+h > colH {
 			col++
 			y = 0
@@ -115,7 +122,7 @@ func layout(items []item, cv *render.Canvas, lh, colH, cols, titleWidth int) []r
 		if it.isDate {
 			lastDate = it.title
 		}
-		rows = append(rows, row{isDate: it.isDate, text: it.title, start: it.start, allDay: it.allDay, col: col, y: y, h: h})
+		rows = append(rows, row{isDate: it.isDate, text: it.title, lines: wrap(it), start: it.start, allDay: it.allDay, col: col, y: y, h: h})
 		y += h
 	}
 	return rows
@@ -176,7 +183,7 @@ func (a *Agenda) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 		}
 		cv.Write(x0+xEvent, r.y, bulletWidth, lh, bullet, left)
 		// Line by line: Write spaces the lines of one text wider than the lh the row reserves.
-		for i, line := range cv.Wrap(r.text, titleWidth) {
+		for i, line := range r.lines {
 			cv.Write(x0+xEvent+bulletWidth, r.y+i*lh, titleWidth, lh, line, left)
 		}
 	}

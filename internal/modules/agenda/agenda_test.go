@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +97,29 @@ func TestLayoutStopsWhenColumnsFull(t *testing.T) {
 	rows := layout(items, cv, 10, 20, 1, 1000)
 	if len(rows) != 2 {
 		t.Errorf("expected 2 rows in a 2-line column, got %d", len(rows))
+	}
+}
+
+// A title longer than a column must not end the list, let alone empty the tile.
+func TestLayoutClipsTitlesTallerThanAColumn(t *testing.T) {
+	cv := render.NewCanvas(200, 100, render.FontDefault, 14)
+	width := cv.TextWidth("wort wort …")
+	long := strings.TrimSpace(strings.Repeat("wort ", 20))
+	items := []item{{isDate: true, title: "D1"}, {title: long}, {isDate: true, title: "D2"}, {title: "e2"}}
+	var got []string
+	for _, r := range layout(items, cv, 10, 40, 2, width) { // 4 lines per column
+		got = append(got, fmt.Sprintf("%s %d lines @%d,%d", r.text[:2], len(r.lines), r.col, r.y))
+		if n := len(r.lines); n > 0 && r.text == long && r.lines[n-1] != "wort wort …" {
+			t.Errorf("the cut is not marked: %q", r.lines)
+		}
+	}
+	want := []string{"D1 0 lines @0,0", "wo 3 lines @0,10", "D2 0 lines @1,0", "e2 1 lines @1,10"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	// One line per column: the date alone says more than an empty tile.
+	if rows := layout(items, cv, 10, 15, 1, width); len(rows) != 1 || rows[0].text != "D1" {
+		t.Errorf("a tile one line high shows %+v, want the date", rows)
 	}
 }
 
