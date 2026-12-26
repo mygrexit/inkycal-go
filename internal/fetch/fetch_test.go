@@ -117,6 +117,32 @@ func TestGetJSON(t *testing.T) {
 	}
 }
 
+// One answer with status 200 that is no JSON (maintenance page, Wi-Fi login) must not replace
+// the good copy: it is what the panel shows at the next outage.
+func TestUnreadableAnswerKeepsTheCachedOne(t *testing.T) {
+	answer := `{"temp": 21.5}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, answer) }))
+	defer srv.Close()
+	c := newTestClient(t)
+	get := func() (temp float64, stale bool, err error) {
+		var v struct{ Temp float64 }
+		stale, err = c.GetJSON(t.Context(), srv.URL, nil, &v)
+		return v.Temp, stale, err
+	}
+	if temp, stale, err := get(); err != nil || stale || temp != 21.5 {
+		t.Fatal(temp, stale, err)
+	}
+	for _, answer = range []string{"<html>We are down for maintenance</html>", `{"temp": "unknown"}`} {
+		if _, _, err := get(); err == nil {
+			t.Errorf("%s: no error", answer)
+		}
+	}
+	srv.Close()
+	if temp, stale, err := get(); err != nil || !stale || temp != 21.5 {
+		t.Errorf("offline: temp %v, stale %v, err %v, want the last good answer", temp, stale, err)
+	}
+}
+
 func TestRedactHidesAPIKey(t *testing.T) {
 	if got := redact("https://api.x/weather?appid=SECRET"); strings.Contains(got, "SECRET") {
 		t.Errorf("key leaked: %s", got)

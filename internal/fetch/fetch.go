@@ -76,7 +76,19 @@ func New(cacheDir string) *Client {
 type request struct {
 	method, url string
 	header      http.Header
-	body        []byte // POST only
+	body        []byte             // POST only
+	parse       func([]byte) error // reads the answer; nil takes any
+}
+
+// read parses an answer. One that cannot be read is an error and never cached.
+func (r request) read(body []byte) error {
+	if r.parse == nil {
+		return nil
+	}
+	if err := r.parse(body); err != nil {
+		return fmt.Errorf("%s %s: %w", r.method, redact(r.url), &BadResponseError{Err: err})
+	}
+	return nil
 }
 
 // Get fetches url. On network errors, 5xx or 429 it retries and finally falls back to the cache.
@@ -95,11 +107,14 @@ func (c *Client) Post(ctx context.Context, url string, header http.Header, body 
 func (c *Client) do(ctx context.Context, r request) (Result, error) {
 	key := r.cacheKey()
 	if c.FreshFor > 0 {
-		if cached, at, ok := c.load(key); ok && time.Since(at) < c.FreshFor {
+		if cached, at, ok := c.load(key); ok && time.Since(at) < c.FreshFor && r.read(cached) == nil {
 			return Result{Body: cached, FetchedAt: at}, nil
 		}
 	}
 	body, err := c.fetch(ctx, r)
+	if err == nil {
+		err = r.read(body)
+	}
 	if err == nil {
 		c.store(key, body)
 		return Result{Body: body, FetchedAt: time.Now()}, nil
@@ -107,23 +122,22 @@ func (c *Client) do(ctx context.Context, r request) (Result, error) {
 	if final(err) {
 		return Result{}, err
 	}
-	if cached, at, ok := c.load(key); ok {
+	if cached, at, ok := c.load(key); ok && r.read(cached) == nil {
 		slog.Warn("using cached response", "url", redact(r.url), "cached_at", at, "err", err)
 		return Result{Body: cached, Stale: true, FetchedAt: at}, nil
 	}
 	return Result{}, err
 }
 
-// GetJSON is Get followed by json.Unmarshal into v.
+// GetJSON is Get with the answer decoded into v.
 func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v any) (stale bool, err error) {
-	res, err := c.Get(ctx, url, header)
-	if err != nil {
-		return false, err
-	}
-	if err := json.Unmarshal(res.Body, v); err != nil {
-		return res.Stale, fmt.Errorf("GET %s: %w", redact(url), &BadResponseError{Err: fmt.Errorf("invalid JSON: %w", err)})
-	}
-	return res.Stale, nil
+	res, err := c.do(ctx, request{method: http.MethodGet, url: url, header: header, parse: func(body []byte) error {
+		if err := json.Unmarshal(body, v); err != nil {
+			return fmt.Errorf("invalid JSON: %w", err)
+		}
+		return nil
+	}})
+	return res.Stale, err
 }
 
 // BadResponseError is a response that cannot be used: too large, or not the JSON the
