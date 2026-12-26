@@ -128,6 +128,54 @@ func TestAlarmWaitsForTheClockFromTheRTC(t *testing.T) {
 	}
 }
 
+// slowStart is a device whose network and RTC take their time, by the clock of the bubble.
+type slowStart struct {
+	*fakePiSugar
+	network, rtc time.Duration
+	refusals     int // the RTC's commands fail this often first
+	shownAfter   time.Duration
+	start        time.Time
+}
+
+func (d *slowStart) Wait(context.Context, time.Duration) bool { time.Sleep(d.network); return true }
+func (d *slowStart) RadioOn() error                           { return nil }
+func (d *slowStart) RadioOff() error                          { return nil }
+func (d *slowStart) Size() (int, int)                         { return 800, 480 }
+func (d *slowStart) Clear(int) error                          { return nil }
+func (d *slowStart) Show(render.Frame) error                  { d.shownAfter = time.Since(d.start); return nil }
+
+func (d *slowStart) RTCToPi(context.Context) error {
+	time.Sleep(d.rtc)
+	if d.refusals > 0 {
+		d.refusals--
+		return errors.New("connection refused")
+	}
+	return nil
+}
+
+// The RTC is read while the network comes up: every second after it costs battery.
+func TestReadingTheRTCDoesNotDelayThePage(t *testing.T) {
+	for name, d := range map[string]*slowStart{
+		"slow answer":            {network: 4 * time.Second, rtc: 3 * time.Second},
+		"server starts late":     {network: 4 * time.Second, rtc: 100 * time.Millisecond, refusals: 3},
+		"no answer, no waiting":  {network: 4 * time.Second, rtc: 5 * time.Second, refusals: 1},
+		"without any network":    {rtc: time.Second},
+		"server never starts up": {network: 4 * time.Second, refusals: 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				o, _, p, _ := testOptions(t, "Dot")
+				d.fakePiSugar, d.start = p, time.Now()
+				o.Now, o.PiSugar, o.Network, o.Display = time.Now, d, d, d
+				mustCycle(t, o)
+				if limit := max(d.network, d.rtc) + time.Second/2; d.shownAfter > limit {
+					t.Errorf("the refresh starts after %v, want %v at most", d.shownAfter, limit)
+				}
+			})
+		})
+	}
+}
+
 // syncingNetwork brings the time with the network, as timesyncd does.
 type syncingNetwork struct {
 	fakeNetwork
@@ -144,7 +192,7 @@ func TestPageFollowsNTPDuringNetworkWait(t *testing.T) {
 	right := time.Date(2026, 10, 10, 6, 5, 0, 0, time.UTC)
 	clk := &testClock{t: time.Date(2000, 1, 1, 0, 0, 30, 0, time.UTC)}
 	o.Now, o.Registry, o.Settings.UpdateTimes = clk.now, drawn.registry(), config.StringList{"06:00"}
-	o.Network = &syncingNetwork{sync: func() { clk.set(right); s.synced = true }}
+	o.Network = &syncingNetwork{sync: func() { clk.set(right); s.set(func() { s.synced = true }) }}
 	res := mustCycle(t, o)
 	if got := drawn.all(); len(got) != 1 || !got[0].Equal(right) || !res.Wake.Equal(right.Add(24*time.Hour-5*time.Minute)) {
 		t.Errorf("page drawn for %v, next update %s", got, res.Wake)

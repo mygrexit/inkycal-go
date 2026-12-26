@@ -19,6 +19,7 @@ const (
 	minSleep      = 90 * time.Second // the RTC alarm must not pass while we shut down
 	alarmEveryDay = 127              // PiSugar weekday bitmask
 	cacheKept     = 14 * 24 * time.Hour
+	clockRetry    = 500 * time.Millisecond // between two questions to a PiSugar that is still starting
 )
 
 // cycle is one update on its way from waking up to the power decision.
@@ -36,15 +37,20 @@ type cycle struct {
 // RunCycle renders and shows one update. The returned Result is valid even when err != nil.
 //
 // Every second awake costs battery, so what can overlap does: the panel initialises while
-// the network comes up and the modules fetch, and the RTC is set while the panel refreshes.
+// the network comes up and the modules fetch, the clock is read from the RTC while the
+// network comes up, and the RTC's alarm is set while the panel refreshes.
 func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	c := &cycle{Options: o, start: time.Now(), saved: o.loadState()}
 	c.res.Timings.Boot = o.System.Uptime()
 	panel := wake(o.Display)
+	waited, clock := make(chan struct{}), make(chan bool, 1)
+	go func() { clock <- o.setClock(ctx, waited) }()
 	if o.Network != nil {
 		waitForNetwork(ctx, o.Network)
 	}
-	c.readClock(ctx) // after the wait: the network may have brought the time
+	close(waited)
+	c.clockSet = <-clock
+	c.readClock() // after the wait: the network may have brought the time
 	frame, err := c.draw(ctx)
 	if ctx.Err() != nil { // stopped: the page only says that the modules were
 		panel.release()
@@ -67,19 +73,32 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	return c.res, err
 }
 
-// readClock takes the time for the page and the next update. Until NTP has set the clock,
-// it comes from the PiSugar's RTC: a Pi starts with the time of its last shutdown.
-func (c *cycle) readClock(ctx context.Context) {
-	if c.PiSugar != nil && !c.clockSet {
-		c.clockSet = c.System.NTPSynced()
-		if !c.clockSet {
-			err := c.PiSugar.RTCToPi(ctx)
-			if err != nil {
-				slog.Warn("rtc → system clock failed", "err", err)
-			}
-			c.clockSet = err == nil
+// setClock sets the clock from the PiSugar's RTC, unless NTP has done it already: a Pi starts
+// with the time of its last shutdown. pisugar-server starts together with this program, so
+// it is asked again until enough is closed. It reports whether the clock is right.
+func (o *Options) setClock(ctx context.Context, enough <-chan struct{}) bool {
+	if o.PiSugar == nil {
+		return false
+	}
+	for {
+		if o.System.NTPSynced() {
+			return true
+		}
+		err := o.PiSugar.RTCToPi(ctx)
+		if err == nil {
+			return true
+		}
+		select {
+		case <-enough:
+			slog.Warn("rtc → system clock failed", "err", err)
+			return false
+		case <-time.After(clockRetry):
 		}
 	}
+}
+
+// readClock takes the time for the page and the next update.
+func (c *cycle) readClock() {
 	c.now = c.Now().In(c.Loc)
 	c.res.Wake = nextWake(c.Settings, c.now)
 }
@@ -169,7 +188,10 @@ func (c *cycle) setAlarm(ctx context.Context) {
 		return
 	}
 	if !c.clockSet { // pisugar-server may be up by now, and the alarm needs the right time
-		c.readClock(ctx)
+		once := make(chan struct{})
+		close(once)
+		c.clockSet = c.setClock(ctx, once)
+		c.readClock()
 	}
 	if c.System.NTPSynced() {
 		if err := c.PiSugar.PiToRTC(ctx); err != nil {
