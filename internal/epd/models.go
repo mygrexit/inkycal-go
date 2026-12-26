@@ -30,7 +30,7 @@ const (
 	hint5in83V2 = "The current version; a sticker on the back says V2."
 	hint7in5V2  = "The most common 7.5″ panel."
 	hint7in5HD  = "Sold as HD or V3."
-	hintIT8951  = "16 grey levels, driven by the IT8951 board."
+	hintIT8951  = "Driven by the IT8951 board."
 	hintFile    = "Writes the picture to a file, for trying things out."
 )
 
@@ -134,7 +134,7 @@ type Panel struct {
 // noPanel is the group of the models that write files.
 const noPanel = "Without a display"
 
-var inkWords = map[string]string{bw: "black, white", bwr: "black, white, red", gray16: "16 greys"}
+var inkWords = map[string]string{bw: "black, white", bwr: "black, white, red", gray16: "black, white, dark grey"}
 
 func (m model) panel() Panel {
 	p := Panel{Model: m.code, Name: m.name, Inches: m.inches, Inks: m.inks, W: m.w, H: m.h, Hint: m.hint}
