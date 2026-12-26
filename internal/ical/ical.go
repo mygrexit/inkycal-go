@@ -486,7 +486,7 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 		wg.Add(1)
 		go func(i int, u string) {
 			defer wg.Done()
-			if rest, ok := strings.CutPrefix(u, "webcal://"); ok {
+			if scheme, rest, _ := strings.Cut(u, "://"); strings.EqualFold(scheme, "webcal") {
 				u = "https://" + rest
 			}
 			res, err := fc.Get(ctx, u, nil)

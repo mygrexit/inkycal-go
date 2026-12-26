@@ -130,6 +130,22 @@ func TestLoadURLsAndFiles(t *testing.T) {
 	}
 }
 
+// Calendar apps give out webcal:// links; a phone's keyboard may capitalise the first letter.
+func TestLoadWebcalLinks(t *testing.T) {
+	srv := httptest.NewTLSServer(testkit.Answer(testICS))
+	defer srv.Close()
+	fc := fetch.New("")
+	fc.HTTP = srv.Client()
+	host := strings.TrimPrefix(srv.URL, "https")
+	from := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	for _, scheme := range []string{"webcal", "Webcal", "WEBCAL", "https", "Https"} {
+		ev, _, err := Load(t.Context(), fc, []string{scheme + host}, nil, from, from.AddDate(0, 0, 1), from.Location())
+		if err != nil || len(ev) == 0 {
+			t.Errorf("%s: %d events, %v", scheme, len(ev), err)
+		}
+	}
+}
+
 // A calendar file that is gone or broken must not hide the other calendars either.
 func TestLoadKeepsWorkingCalendarsWhenAFileFails(t *testing.T) {
 	dir := t.TempDir()
