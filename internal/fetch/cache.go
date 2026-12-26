@@ -50,7 +50,9 @@ func (c *Client) Prune(maxAge time.Duration) {
 	cutoff := time.Now().Add(-maxAge)
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && info.ModTime().Before(cutoff) {
-			os.Remove(filepath.Join(c.CacheDir, e.Name()))
+			if err := os.Remove(filepath.Join(c.CacheDir, e.Name())); err != nil {
+				slog.Warn("cache cleanup", "err", err)
+			}
 		}
 	}
 }
