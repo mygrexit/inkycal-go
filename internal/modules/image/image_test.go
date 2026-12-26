@@ -20,9 +20,11 @@ import (
 
 	"inkycal/internal/config"
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/picture"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 	"inkycal/internal/testkit"
 )
@@ -377,5 +379,27 @@ func TestServerPostFallsBackToCache(t *testing.T) {
 	down = true
 	if _, err := m.Generate(context.Background(), env); err != nil || !env.Stale {
 		t.Errorf("server down: err %v stale %v, want the cached image", err, env.Stale)
+	}
+}
+
+// A web page where a picture should be is the usual mix-up: the link to the page instead
+// of the image. Both ways to ask a server must say so.
+func TestWebPageInsteadOfAPictureIsABadResponse(t *testing.T) {
+	fc := fetchtest.Client(t, testkit.Answer("<!doctype html><html></html>"))
+	for name, tc := range map[string]struct {
+		def    modules.Def
+		config string
+	}{
+		"GET":  {ImageDef, `{"path":"https://example.org/photo"}`},
+		"POST": {ServerDef, `{"path":"https://example.org/panel","path_body":"a"}`},
+	} {
+		m, err := tc.def.New(mustCommon(t, 300, 200), json.RawMessage(tc.config))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Generate(t.Context(), &modules.Env{Loc: time.UTC, Fetch: fc})
+		if problem.Classify(err) != problem.BadResponse {
+			t.Errorf("%s: %v (kind %v), want a bad response", name, err, problem.Classify(err))
+		}
 	}
 }

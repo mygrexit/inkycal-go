@@ -12,6 +12,7 @@ import (
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
 	"inkycal/internal/picture"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
@@ -78,5 +79,5 @@ func post(ctx context.Context, fc *fetch.Client, target string, items []string) 
 		return nil, false, err
 	}
 	img, err := picture.Decode(res.Body)
-	return img, res.Stale, err
+	return img, res.Stale, problem.Mark(problem.BadResponse, err)
 }

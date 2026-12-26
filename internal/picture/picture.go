@@ -20,24 +20,27 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
 // Load reads an image from an http(s) URL or a local path.
 func Load(ctx context.Context, f *fetch.Client, src string) (img image.Image, stale bool, err error) {
-	var data []byte
 	lower := strings.ToLower(src) // phone keyboards write "Https://"
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 		res, err := f.Get(ctx, src, nil)
 		if err != nil {
 			return nil, false, err
 		}
-		data, stale = res.Body, res.Stale
-	} else if data, err = os.ReadFile(src); err != nil {
+		img, err := Decode(res.Body)
+		return img, res.Stale, problem.Mark(problem.BadResponse, err)
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
 		return nil, false, fmt.Errorf("picture: %w", err)
 	}
 	img, err = Decode(data)
-	return img, stale, err
+	return img, false, err
 }
 
 // Decode understands PNG, JPEG, GIF, BMP and WebP.
