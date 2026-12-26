@@ -20,6 +20,15 @@ export function placeTile(catalog, grid, config, cell, pageW, areaH) {
   config.fontsize = autoFontOf(catalog, grid, config, pageW, areaH);
 }
 
+// moveTile puts config's tile on another cell, or on its own again after the page or the
+// grid changed. A font size that was automatic for the size it had (config.size) stays so.
+export function moveTile(catalog, grid, config, cell, pageW, areaH) {
+  const { size: [w, h], fontsize } = config;
+  const auto = autoFont(catalog.font_rule, w - 2 * (Number(config.padding_x) || 0), h - 2 * (Number(config.padding_y) || 0));
+  placeTile(catalog, grid, config, cell, pageW, areaH);
+  if (Number(fontsize) !== auto) config.fontsize = fontsize;
+}
+
 // innerOf is the area config's tile draws in where it is now: its cell minus padding.
 export function innerOf(grid, config, pageW, areaH) {
   const r = cellRect(grid, config.cell, pageW, areaH);

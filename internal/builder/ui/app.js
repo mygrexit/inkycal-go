@@ -1,6 +1,6 @@
 // inkycal builder: places modules on the grid and shows the page as the panel renders it.
 import { cellRect, fits, minSpans, bestFree, makeRoom, nudge, fromLegacy, moveCell, resizeCell } from "./grid.js";
-import { newTile, placeTile, autoFontOf, innerOf } from "./tile.js";
+import { newTile, placeTile, moveTile, autoFontOf, innerOf } from "./tile.js";
 import { coerce, display, flag, typed, missing, partition, optionLabel, normalize, selectRead } from "./form.js";
 import { toPaper } from "./paper.js";
 import { groupPanels, ORIENTATIONS } from "./panels.js";
@@ -495,11 +495,8 @@ function applyCell(i, cell) {
 }
 
 function applyCellSilently(i, cell) {
-  const entry = modules()[i];
   const p = page();
-  const wasAuto = Number(entry.config.fontsize) === autoFontOf(state.catalog, grid(), entry.config, p.pageW, p.areaH);
-  entry.config.cell = cell;
-  if (wasAuto) entry.config.fontsize = autoFontOf(state.catalog, grid(), entry.config, p.pageW, p.areaH);
+  moveTile(state.catalog, grid(), modules()[i].config, cell, p.pageW, p.areaH);
 }
 
 function cellAt(clientX, clientY) {
@@ -1275,13 +1272,13 @@ function renderDisplayList(query) {
 
 // reflow keeps every module inside the (possibly changed) page and grid.
 function reflow(leaving) {
-  const g = grid();
+  const g = grid(), p = page();
   for (const m of modules()) {
     if (!m.config.cell) continue;
     let [c, r, cs, rs] = m.config.cell;
     cs = Math.min(cs, g.columns);
     rs = Math.min(rs, g.rows);
-    m.config.cell = [Math.min(c, g.columns - cs), Math.min(r, g.rows - rs), cs, rs];
+    moveTile(state.catalog, g, m.config, [Math.min(c, g.columns - cs), Math.min(r, g.rows - rs), cs, rs], p.pageW, p.areaH);
   }
   commit(leaving);
 }

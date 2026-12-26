@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { newTile, placeTile, autoFontOf } from "./tile.js";
+import { newTile, placeTile, moveTile, autoFontOf } from "./tile.js";
 import { autoFont } from "./grid.js";
 
 const catalog = {
@@ -33,4 +33,18 @@ test("placeTile sets cell, pixel size and the automatic font size", () => {
   assert.deepEqual(t.config.size, [984, 326]);
   assert.equal(t.config.fontsize, autoFont(catalog.font_rule, 984 - 32, 326 - 24));
   assert.equal(autoFontOf(catalog, catalog.grid, t.config, 984, 1304), t.config.fontsize);
+});
+
+test("moveTile: an automatic font size follows the display, one set by hand stays", () => {
+  const big = [984, 1304], small = [480, 800];
+  const at = fontsize => ({ cell: [0, 0, 12, 4], size: [984, 326], padding_x: 16, padding_y: 12, fontsize });
+  const auto = at(autoFont(catalog.font_rule, 984 - 32, 326 - 24));
+  moveTile(catalog, catalog.grid, auto, [0, 0, 12, 4], ...small);
+  assert.deepEqual(auto.size, [480, 200]);
+  assert.equal(auto.fontsize, autoFontOf(catalog, catalog.grid, auto, ...small));
+  assert.ok(auto.fontsize < 23);
+
+  const byHand = at(17);
+  moveTile(catalog, catalog.grid, byHand, [0, 4, 6, 4], ...big);
+  assert.deepEqual([byHand.cell, byHand.fontsize], [[0, 4, 6, 4], 17]);
 });
