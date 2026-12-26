@@ -1325,8 +1325,13 @@ function onKey(e) {
 async function save() {
   try {
     syncSizes();
+    const sent = snapshot();
     await api("PUT", "/api/settings", state.settings);
-    state.saved = snapshot();
+    state.saved = sent;
+    if (isDirty()) {
+      showDirty(); // edited while the file was written
+      return;
+    }
     const absent = modules().filter(m => metaOf(m.name) && missing(metaOf(m.name), m.config).length).length;
     setStatus(absent ? `saved — ${absent} module(s) still miss required settings` : "saved", absent ? "error" : "");
   } catch (err) {
