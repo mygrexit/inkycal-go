@@ -182,19 +182,28 @@ func (b *it8951LinuxBus) waitHRDY() error {
 // message sends one SPI message (CS asserted throughout): preamble, optional gap, then
 // tx; rx (if not nil) receives what was clocked in during tx.
 func (b *it8951LinuxBus) message(preamble uint16, tx, rx []byte) error {
+	return spiMessage(preamble, tx, rx, func(m *[2]spiIocTransfer) error {
+		return ioctl(b.spi.Fd(), spiIocMessage2, unsafe.Pointer(m))
+	})
+}
+
+// spiMessage hands send the two transfers of a message. The transfers hold the addresses
+// of the buffers as numbers, so the buffers are pinned until the message is out.
+func spiMessage(preamble uint16, tx, rx []byte, send func(*[2]spiIocTransfer) error) error {
 	pre := []byte{byte(preamble >> 8), byte(preamble)}
-	xfers := []spiIocTransfer{
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	pin.Pin(&pre[0])
+	pin.Pin(&tx[0])
+	m := [2]spiIocTransfer{
 		{txBuf: uint64(uintptr(unsafe.Pointer(&pre[0]))), len: 2, speedHz: itSpeed, delayUsecs: itPreambleGap, bitsPerWord: 8},
 		{txBuf: uint64(uintptr(unsafe.Pointer(&tx[0]))), len: uint32(len(tx)), speedHz: itSpeed, bitsPerWord: 8},
 	}
 	if rx != nil {
-		xfers[1].rxBuf = uint64(uintptr(unsafe.Pointer(&rx[0])))
+		pin.Pin(&rx[0])
+		m[1].rxBuf = uint64(uintptr(unsafe.Pointer(&rx[0])))
 	}
-	err := ioctl(b.spi.Fd(), spiIocMessage2, unsafe.Pointer(&xfers[0]))
-	runtime.KeepAlive(pre)
-	runtime.KeepAlive(tx)
-	runtime.KeepAlive(rx)
-	return err
+	return send(&m)
 }
 
 // manual is one transaction with CS on GPIO 8, exactly like the C code.
