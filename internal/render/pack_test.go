@@ -12,8 +12,8 @@ func bitSet(plane []byte, w, x, y int) bool {
 
 func TestPackRotatesPortraitCounterClockwise(t *testing.T) {
 	c := NewCanvas(4, 8, FontDefault, 14) // portrait for an 8x4 panel
-	c.set(3, 0, InkBlack)                 // top-right of portrait → top-left of panel
-	c.set(0, 0, InkColour)                // top-left of portrait → bottom-left of panel
+	c.Set(3, 0, InkBlack)                 // top-right of portrait → top-left of panel
+	c.Set(0, 0, InkColour)                // top-left of portrait → bottom-left of panel
 	f, err := Pack(c, 8, 4, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestPackRotatesPortraitCounterClockwise(t *testing.T) {
 
 func TestPackOrientation180(t *testing.T) {
 	c := NewCanvas(8, 4, FontDefault, 14) // already landscape
-	c.set(0, 0, InkBlack)
+	c.Set(0, 0, InkBlack)
 	f, err := Pack(c, 8, 4, 180)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestHashChangesWithContent(t *testing.T) {
 	if a.Hash() != b.Hash() {
 		t.Fatal("same content, different hash")
 	}
-	c.set(1, 1, InkColour)
+	c.Set(1, 1, InkColour)
 	d, _ := Pack(c, 8, 4, 0)
 	if a.Hash() == d.Hash() {
 		t.Fatal("different content, same hash")
@@ -66,8 +66,8 @@ func TestHashChangesWithContent(t *testing.T) {
 
 func TestPreviewColours(t *testing.T) {
 	c := NewCanvas(8, 4, FontDefault, 14)
-	c.set(1, 1, InkBlack)
-	c.set(2, 1, InkColour)
+	c.Set(1, 1, InkBlack)
+	c.Set(2, 1, InkColour)
 	f, _ := Pack(c, 8, 4, 0)
 	p := f.Preview()
 	if p.RGBAAt(1, 1) != (color.RGBA{0, 0, 0, 255}) || p.RGBAAt(2, 1) != (color.RGBA{255, 0, 0, 255}) || p.RGBAAt(0, 0) != (color.RGBA{255, 255, 255, 255}) {

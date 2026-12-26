@@ -19,10 +19,8 @@ const (
 
 // TextOpts configures Write.
 type TextOpts struct {
-	Align      Align
-	Ink        Ink
-	Autofit    bool    // pick the size whose "Ag" height is ~FillHeight*h (does not change the canvas font)
-	FillHeight float64 // 0 means 0.8
+	Align Align
+	Ink   Ink
 }
 
 // LineHeight is ascent+descent of the current font.
@@ -65,35 +63,13 @@ func wrap(f font.Face, text string, maxWidth int) []string {
 	return lines
 }
 
-// fitSize returns the largest size (>= 8) whose "Ag" ink height stays below target.
-func (c *Canvas) fitSize(id FontID, target int) int {
-	for size := 8; size < 400; size++ {
-		b, _ := font.BoundString(c.face(id, size), "Ag")
-		if (b.Max.Y - b.Min.Y).Ceil() >= target {
-			if size > 8 {
-				return size - 1
-			}
-			return 8
-		}
-	}
-	return 400
-}
-
 // Write draws (multi-line, wrapped) text centred vertically in the box (x, y, w, h).
 // Lines that do not fit are dropped from the bottom, but the first line is always drawn (clipped to the box).
 func (c *Canvas) Write(x, y, w, h int, text string, o TextOpts) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	fill := o.FillHeight
-	if fill == 0 {
-		fill = 0.8
-	}
-	size := c.fontSize
-	if o.Autofit {
-		size = c.fitSize(c.fontID, int(float64(h)*fill))
-	}
-	face := c.face(c.fontID, size)
+	face := c.face(c.fontID, c.fontSize)
 
 	var lines []string
 	for logical := range strings.SplitSeq(text, "\n") {
@@ -103,7 +79,7 @@ func (c *Canvas) Write(x, y, w, h int, text string, o TextOpts) {
 		return
 	}
 	lh := lineHeight(face)
-	spacing := int(float64(size) * 0.2)
+	spacing := int(float64(c.fontSize) * 0.2)
 	n := len(lines)
 	for n > 1 && n*lh+(n-1)*spacing > h {
 		n--

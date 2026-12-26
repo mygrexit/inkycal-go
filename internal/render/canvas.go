@@ -66,7 +66,7 @@ func (c *Canvas) face(id FontID, size int) font.Face {
 	if f, ok := c.faces[k]; ok {
 		return f
 	}
-	f := newFace(loadFont(id), size)
+	f := newFace(embeddedFont(fontFiles[id]), size)
 	if tf := c.themedFont(id); tf != nil {
 		f = &fallbackFace{primary: newFace(tf, size), fallback: f, font: tf, known: map[rune]bool{}}
 	}
@@ -94,7 +94,8 @@ func (c *Canvas) layers(ink Ink) ([]*image.Gray, color.Gray) {
 	}
 }
 
-func (c *Canvas) set(x, y int, ink Ink) {
+// Set inks one pixel; points outside the canvas are ignored.
+func (c *Canvas) Set(x, y int, ink Ink) {
 	if x < 0 || y < 0 || x >= c.W || y >= c.H {
 		return
 	}
@@ -103,9 +104,6 @@ func (c *Canvas) set(x, y int, ink Ink) {
 		img.SetGray(x, y, col)
 	}
 }
-
-// Set inks one pixel; points outside the canvas are ignored.
-func (c *Canvas) Set(x, y int, ink Ink) { c.set(x, y, ink) }
 
 // InkAt reports whether the pixel carries ink on the black and/or colour layer.
 func (c *Canvas) InkAt(x, y int) (black, colour bool) {

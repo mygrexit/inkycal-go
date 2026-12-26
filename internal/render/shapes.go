@@ -8,7 +8,7 @@ func (c *Canvas) HLine(x0, x1, y int, ink Ink) {
 		x0, x1 = x1, x0
 	}
 	for x := x0; x <= x1; x++ {
-		c.set(x, y, ink)
+		c.Set(x, y, ink)
 	}
 }
 
@@ -18,7 +18,7 @@ func (c *Canvas) VLine(x, y0, y1 int, ink Ink) {
 		y0, y1 = y1, y0
 	}
 	for y := y0; y <= y1; y++ {
-		c.set(x, y, ink)
+		c.Set(x, y, ink)
 	}
 }
 
@@ -27,9 +27,7 @@ func (c *Canvas) RoundedRect(x, y, w, h, r int, ink Ink) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	if max := min(w, h) / 2; r > max {
-		r = max
-	}
+	r = min(r, w/2, h/2)
 	x1, y1 := x+w-1, y+h-1
 	c.HLine(x+r, x1-r, y, ink)
 	c.HLine(x+r, x1-r, y1, ink)
@@ -40,8 +38,8 @@ func (c *Canvas) RoundedRect(x, y, w, h, r int, ink Ink) {
 	}
 	corners := [4][2]int{{x + r, y + r}, {x1 - r, y + r}, {x + r, y1 - r}, {x1 - r, y1 - r}}
 	for i, cc := range corners {
-		for dy := 0; dy <= r; dy++ {
-			for dx := 0; dx <= r; dx++ {
+		for dy := range r + 1 {
+			for dx := range r + 1 {
 				if math.Abs(math.Hypot(float64(dx), float64(dy))-float64(r)) > 0.5 {
 					continue
 				}
@@ -52,7 +50,7 @@ func (c *Canvas) RoundedRect(x, y, w, h, r int, ink Ink) {
 				if i >= 2 {
 					py = cc[1] + dy
 				}
-				c.set(px, py, ink)
+				c.Set(px, py, ink)
 			}
 		}
 	}
@@ -63,17 +61,10 @@ func (c *Canvas) FillCircle(cx, cy, r int, ink Ink) {
 	for dy := -r; dy <= r; dy++ {
 		for dx := -r; dx <= r; dx++ {
 			if dx*dx+dy*dy <= r*r {
-				c.set(cx+dx, cy+dy, ink)
+				c.Set(cx+dx, cy+dy, ink)
 			}
 		}
 	}
-}
-
-// Border is Python's draw_border: the box (w, h) shrunk by shrinkX/shrinkY, centred, with rounded corners.
-func Border(c *Canvas, x, y, w, h, r int, shrinkX, shrinkY float64, ink Ink) {
-	bw := int(float64(w) * (1 - shrinkX))
-	bh := int(float64(h) * (1 - shrinkY))
-	c.RoundedRect(x+(w-bw)/2, y+(h-bh)/2, bw+1, bh+1, r, ink)
 }
 
 // Line draws a straight segment with a pen w pixels wide: a square pen up to 2 px
@@ -96,9 +87,9 @@ func (c *Canvas) Line(x0, y0, x1, y1, w int, ink Ink) {
 	e := dx + dy
 	for {
 		if w <= 2 {
-			for py := 0; py < max(w, 1); py++ {
-				for px := 0; px < max(w, 1); px++ {
-					c.set(x0+px, y0+py, ink)
+			for py := range max(w, 1) {
+				for px := range max(w, 1) {
+					c.Set(x0+px, y0+py, ink)
 				}
 			}
 		} else {

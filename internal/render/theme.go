@@ -1,14 +1,9 @@
 package render
 
 import (
-	"errors"
-	"fmt"
 	"image"
-	"log/slog"
 	"maps"
-	"os"
 	"path/filepath"
-	"sync"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -59,82 +54,7 @@ func Pair(name string) map[FontID]FontSource {
 	return out
 }
 
-func defaultSource(id FontID) FontSource {
-	return FontSource{Embedded: filepath.Base(fontFiles[id])}
-}
-
-var (
-	sourceMu    sync.Mutex
-	sourceCache = map[string]*opentype.Font{}
-	warned      = map[string]bool{}
-)
-
-const maxFontFile = 20 << 20
-
-// loadSource parses a font once per source. Custom files are keyed by path, size and
-// modification time and failures are not cached, so a long-running builder picks up a
-// font that is uploaded or replaced later; each failure is logged once.
-func loadSource(src FontSource, base string) (*opentype.Font, error) {
-	key := "embed:" + src.Embedded
-	path := ""
-	if src.File != "" {
-		path = src.File
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(base, path)
-		}
-		st, err := os.Stat(path)
-		switch {
-		case err != nil:
-		case !st.Mode().IsRegular():
-			err = errors.New("not a regular file")
-		case st.Size() > maxFontFile:
-			err = errors.New("larger than 20 MiB")
-		}
-		if err != nil {
-			return nil, fontFailed(path, err)
-		}
-		key = fmt.Sprintf("file:%s:%d:%d", path, st.Size(), st.ModTime().UnixNano())
-	}
-	sourceMu.Lock()
-	defer sourceMu.Unlock()
-	if f, ok := sourceCache[key]; ok {
-		return f, nil
-	}
-	var data []byte
-	var err error
-	if path != "" {
-		data, err = os.ReadFile(path)
-	} else {
-		data, err = fontFS.ReadFile("fonts/" + src.Embedded)
-	}
-	var f *opentype.Font
-	if err == nil {
-		f, err = opentype.Parse(data)
-	}
-	if err != nil {
-		if path == "" {
-			return nil, fmt.Errorf("font %s: %w", key, err)
-		}
-		return nil, fontFailedLocked(path, err)
-	}
-	sourceCache[key] = f
-	return f, nil
-}
-
-func fontFailed(path string, err error) error {
-	sourceMu.Lock()
-	defer sourceMu.Unlock()
-	return fontFailedLocked(path, err)
-}
-
-func fontFailedLocked(path string, err error) error {
-	err = fmt.Errorf("font %s: %w", path, err)
-	if msg := err.Error(); !warned[msg] {
-		warned[msg] = true
-		slog.Warn("font unusable, drawing with the default font", "err", err)
-	}
-	return err
-}
+func defaultSource(id FontID) FontSource { return FontSource{Embedded: fontFiles[id]} }
 
 // NewThemedCanvas is NewCanvas whose text uses the theme's fonts; nil means the defaults.
 func NewThemedCanvas(w, h int, id FontID, size int, t *Theme) *Canvas {
@@ -154,27 +74,22 @@ func (c *Canvas) themedFont(id FontID) *opentype.Font {
 		return nil
 	}
 	src, ok := c.theme.Fonts[id]
-	if !ok || (src.File == "" && src == defaultSource(id)) {
+	switch {
+	case !ok || src == defaultSource(id):
 		return nil
+	case src.File == "":
+		return embeddedFont(src.Embedded)
 	}
-	f, err := loadSource(src, c.theme.Base)
+	path := src.File
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(c.theme.Base, path)
+	}
+	f, err := customFont(path)
 	if err != nil {
+		warnFont(path, err)
 		return nil
 	}
 	return f
-}
-
-func fontHas(f *opentype.Font, s string) bool {
-	var buf sfnt.Buffer
-	for _, r := range s {
-		if r == ' ' {
-			continue
-		}
-		if i, err := f.GlyphIndex(&buf, r); err != nil || i == 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // fallbackFace draws with primary and takes every character it lacks from fallback,

@@ -52,14 +52,11 @@ func TestSerifPairChangesTheType(t *testing.T) {
 func TestPairsCoverUmlautsGreekAndEuro(t *testing.T) {
 	for _, name := range []string{"sans", "serif", "mono"} {
 		for id, src := range Pair(name) {
-			f, err := loadSource(src, "")
-			if err != nil {
-				t.Fatalf("%s/%d: %v", name, id, err)
-			}
+			f := embeddedFont(src.Embedded)
 			if id == FontDisplay {
 				continue // display faces carry Latin and Greek
 			}
-			if !fontHas(f, "Ωμέγα äöü ß € –") {
+			if !covers(f, "Ωμέγα äöü ß € –") {
 				t.Errorf("%s role %d lacks glyphs", name, id)
 			}
 		}
