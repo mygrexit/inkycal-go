@@ -1,6 +1,10 @@
 // Form logic for the inspector: turning input values into settings.json values and back.
 // Field kinds come from modules.FieldKind in Go.
 
+// typed tells the fields that report a change only when the user leaves them, so in the
+// middle of a Tab or a click on something else; switches and lists do it at once.
+export const typed = field => field.kind !== "bool" && field.kind !== "select";
+
 const isList = kind => kind === "url_list" || kind === "text_list";
 
 // coerce turns an input's value into the settings.json value; undefined removes the key.

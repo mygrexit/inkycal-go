@@ -1,7 +1,7 @@
 // inkycal builder: places modules on the grid and shows the page as the panel renders it.
 import { cellRect, fits, minSpans, bestFree, makeRoom, nudge, fromLegacy, moveCell, resizeCell } from "./grid.js";
 import { newTile, placeTile, autoFontOf, innerOf } from "./tile.js";
-import { coerce, display, missing, partition, optionLabel, normalize, selectRead } from "./form.js";
+import { coerce, display, typed, missing, partition, optionLabel, normalize, selectRead } from "./form.js";
 import { toPaper } from "./paper.js";
 import { groupPanels, ORIENTATIONS } from "./panels.js";
 import { paletteGroups, tileTitle } from "./palette.js";
@@ -124,8 +124,9 @@ function snapshot() {
   return JSON.stringify(state.settings);
 }
 
-// commit records the current settings as one undo step and re-renders.
-function commit() {
+// commit records the current settings as one undo step and re-renders. leaving is set when
+// the user is on the way out of a typed field: then the inspector stays as it is.
+function commit(leaving = false) {
   syncSizes();
   const snap = snapshot();
   if (state.history[state.history.length - 1] !== snap) {
@@ -133,7 +134,7 @@ function commit() {
     if (state.history.length > 100) state.history.shift();
     state.future = [];
   }
-  renderAll();
+  renderAll(leaving);
   schedulePreview();
 }
 
@@ -361,14 +362,14 @@ function renderPalette() {
   }
 }
 
-function renderAll() {
+function renderAll(keepInspector = false) {
   $("#display-chip").textContent = panelName();
   $("#undo").disabled = state.history.length < 2;
   $("#redo").disabled = !state.future.length;
   showDirty();
   layoutPage();
   renderTiles();
-  renderInspector();
+  if (!keepInspector) renderInspector();
 }
 
 // ---------- adding, selecting, deleting ----------
@@ -509,6 +510,8 @@ function cellAt(clientX, clientY) {
 
 // ---------- inspector ----------
 
+// fieldInput is the control for one setting. It calls onChange(value, record, leaving):
+// record on the change event, leaving when that comes on the way to the next field or button.
 function fieldInput(field, value, onChange) {
   const wrap = document.createElement("label");
   wrap.className = "field" + (field.kind === "bool" ? " check" : "");
@@ -536,7 +539,7 @@ function fieldInput(field, value, onChange) {
         own.type = "text";
         own.value = known ? "" : String(shown);
         own.hidden = known;
-        own.addEventListener("change", () => onChange(own.value.trim() || undefined, true));
+        own.addEventListener("change", () => onChange(own.value.trim() || undefined, true, true));
         input.addEventListener("change", () => {
           own.hidden = input.value !== "__custom";
           if (!own.hidden) own.focus();
@@ -582,6 +585,7 @@ function fieldInput(field, value, onChange) {
       input.value = shown;
       wrap.append(title, input);
   }
+  input.dataset.key = field.key;
   if (field.help) wrap.append(small(field.help));
   const read = () => (field.kind === "select" ? selectRead(field, input.value) : { value: coerce(field, field.kind === "bool" ? input.checked : input.value) });
   // typing updates the preview; leaving the field records one undo step
@@ -591,7 +595,7 @@ function fieldInput(field, value, onChange) {
   });
   input.addEventListener("change", () => {
     const r = read();
-    if (!r.skip) onChange(r.value, true);
+    if (!r.skip) onChange(r.value, true, typed(field));
   });
   return wrap;
 }
@@ -603,20 +607,41 @@ function setValue(obj, key, value) {
 
 // edits is a fieldInput callback for obj[key]: typing previews, leaving the field commits.
 function edits(obj, key) {
-  return (v, record) => {
+  return (v, record, leaving) => {
     setValue(obj, key, v);
-    if (record) commit();
+    for (const update of followers) update();
+    if (record) commit(leaving);
     else schedulePreview();
   };
 }
 
+let inspected = -1; // the tile the inspector shows, -1 = the page
+let followers = [];
+
+// follow runs update now and after every edit: for the parts of the inspector that depend
+// on a typed value, which does not rebuild it.
+function follow(update) {
+  followers.push(update);
+  update();
+}
+
+// renderInspector rebuilds the inspector. "More options" stays open and the control in use
+// keeps the focus: without it the next key would act on the tile.
 function renderInspector() {
   const box = $("#inspector");
+  const same = inspected === state.selected;
+  const open = same && box.querySelector(".more")?.open;
+  const key = same && box.contains(document.activeElement) && document.activeElement.dataset.key;
+  inspected = state.selected;
+  followers = [];
   box.replaceChildren();
-  if (state.selected < 0 || !modules()[state.selected]) {
-    renderPageSettings(box);
-    return;
-  }
+  if (modules()[state.selected]) renderTileSettings(box);
+  else renderPageSettings(box);
+  if (open) box.querySelector(".more").open = true;
+  if (key) box.querySelector(`[data-key="${key}"]`)?.focus();
+}
+
+function renderTileSettings(box) {
   const entry = modules()[state.selected];
   const meta = metaOf(entry.name);
   const h = document.createElement("h3");
@@ -640,7 +665,6 @@ function renderInspector() {
 
   const values = entry.config;
   inspectorLang = values.language || "en";
-  const absent = meta ? missing(meta, values) : [];
   const more = document.createElement("details");
   more.className = "more";
   const moreTitle = document.createElement("summary");
@@ -649,20 +673,15 @@ function renderInspector() {
   if (meta) {
     const { basic, advanced } = partition(meta, values);
     for (const f of [...basic, ...advanced]) {
-      if (f.kind === "place") {
-        const el = placeInput(f, values);
-        if (absent.includes(f.key)) el.classList.add("missing");
-        (f.advanced ? more : box).append(el);
-        continue;
-      }
-      const el = fieldInput(f, values[f.key], edits(values, f.key));
-      if (absent.includes(f.key)) {
-        el.classList.add("missing");
-        const m = document.createElement("span");
-        m.className = "err";
-        m.textContent = "please fill in";
-        el.append(m);
-      }
+      const el = f.kind === "place" ? placeInput(f, values) : fieldInput(f, values[f.key], edits(values, f.key));
+      const mark = document.createElement("span");
+      mark.className = "err";
+      mark.textContent = "please fill in";
+      el.append(mark);
+      follow(() => {
+        mark.hidden = !missing(meta, values).includes(f.key);
+        el.classList.toggle("missing", !mark.hidden);
+      });
       if (f.key === "ical_urls") el.append(calendarHelp(values));
       (f.advanced ? more : box).append(el);
     }
@@ -674,16 +693,17 @@ function renderInspector() {
     box.append(rawEditor(entry));
   }
 
-  const [iw, ih] = innerSize(entry);
   const pg = page();
-  const auto = autoFontOf(state.catalog, grid(), entry.config, pg.pageW, pg.areaH);
+  const auto = () => autoFontOf(state.catalog, grid(), values, pg.pageW, pg.areaH);
   const num = (key, label) => fieldInput({ key, label, kind: "number" }, values[key], edits(values, key));
   more.append(num("padding_x", "Inner margin left/right (px)"), num("padding_y", "Inner margin top/bottom (px)"));
   const font = num("fontsize", "Base text size (px)");
-  font.append(button(`Auto (${auto} px)`, () => {
-    values.fontsize = auto;
+  const autoButton = button("", () => {
+    values.fontsize = auto();
     commit();
-  }));
+  });
+  follow(() => (autoButton.textContent = `Auto (${auto()} px)`));
+  font.append(autoButton);
   more.append(font);
   more.append(
     fieldInput({ key: "language", label: "Language", kind: "select", options: LANGS, labels: { en: "English", de: "Deutsch" }, required: true }, values.language || "en", (v, record) => {
@@ -694,7 +714,7 @@ function renderInspector() {
   const info = document.createElement("p");
   info.className = "muted small";
   const [c, r, cs, rs] = values.cell;
-  info.textContent = `Cell: column ${c + 1}, row ${r + 1}, ${cs} × ${rs} · inner ${iw} × ${ih} px`;
+  follow(() => (info.textContent = `Cell: column ${c + 1}, row ${r + 1}, ${cs} × ${rs} · inner ${innerSize(entry).join(" × ")} px`));
   more.append(info);
   box.append(more);
   box.append(styleEditor(values, "style", "Style of this tile", state.settings.theme));
@@ -731,7 +751,7 @@ function rawEditor(entry) {
       const v = JSON.parse(area.value);
       for (const k of Object.keys(entry.config)) if (!COMMON_KEYS.includes(k)) delete entry.config[k];
       Object.assign(entry.config, v);
-      commit();
+      commit(true);
     } catch (err) {
       setStatus("invalid JSON: " + err.message, "error");
     }
@@ -750,9 +770,9 @@ function renderPageSettings(box) {
   const s = state.settings;
   const on = key => edits(s, key);
   // these change the page area, so tiles may need to move
-  const onReflow = key => (v, record) => {
+  const onReflow = key => (v, record, leaving) => {
     setValue(s, key, v);
-    if (record) reflow();
+    if (record) reflow(leaving);
   };
   const disp = document.createElement("div");
   disp.className = "field";
@@ -763,9 +783,9 @@ function renderPageSettings(box) {
   box.append(fieldInput({ key: "orientation", label: "Orientation", kind: "select", options: ORIENTATIONS.map(o => o.value),
     labels: Object.fromEntries(ORIENTATIONS.map(o => [String(o.value), o.label])), required: true }, s.orientation ?? 0, on("orientation")));
   box.append(fieldInput({ key: "update_times", label: "Update times", kind: "text_list", help: "HH:MM, one per line; empty uses the interval" },
-    s.update_times, (v, record) => {
+    s.update_times, (v, record, leaving) => {
       setValue(s, "update_times", v === undefined ? undefined : v.split(", "));
-      if (record) commit();
+      if (record) commit(leaving);
     }));
   box.append(fieldInput({ key: "update_interval", label: "Update interval (minutes)", kind: "number" }, s.update_interval, on("update_interval")));
 
@@ -782,12 +802,11 @@ function renderPageSettings(box) {
   const adv = fieldset("Panel");
   adv.append(fieldInput({ key: "image_hash", label: "Skip refresh when nothing changed", kind: "bool" }, s.image_hash, on("image_hash")));
   adv.append(fieldInput({ key: "disable_calibration", label: "Never run calibration", kind: "bool" }, s.disable_calibration, on("disable_calibration")));
-  const g = grid();
   const gridField = (key, label) =>
-    fieldInput({ key, label, kind: "number", help: "Changing it keeps the cells; move tiles that no longer fit" }, g[key], (v, record) => {
+    fieldInput({ key, label, kind: "number", help: "Changing it keeps the cells; move tiles that no longer fit" }, grid()[key], (v, record, leaving) => {
       if (!record || !v || v < 1) return;
-      state.settings.grid = { ...g, [key]: Math.round(v) };
-      reflow();
+      state.settings.grid = { ...grid(), [key]: Math.round(v) };
+      reflow(leaving);
     });
   adv.append(gridField("columns", "Grid columns"), gridField("rows", "Grid rows"));
   box.append(adv);
@@ -860,6 +879,7 @@ function styleEditor(owner, key, title, parent) {
   const ft = document.createElement("span");
   ft.textContent = "Font";
   const sel = document.createElement("select");
+  sel.dataset.key = "font";
   sel.append(new Option(isTile ? "(theme)" : "Sans (default)", ""));
   for (const [v, l] of [["sans", "Sans"], ["serif", "Serif"], ["mono", "Mono"]]) sel.append(new Option(l, v));
   for (const f of state.fonts) {
@@ -879,6 +899,7 @@ function styleEditor(owner, key, title, parent) {
   sz.textContent = `Text size ${pct} %` + (own.scale ? "" : ` ${inherit}`);
   const range = document.createElement("input");
   range.type = "range";
+  range.dataset.key = "scale";
   range.min = "50";
   range.max = "200";
   range.step = "5";
@@ -1207,11 +1228,12 @@ function placeInput(field, values) {
   });
   row.append(input, button("Search", search));
   wrap.append(title, row, list);
-  if (values.latitude !== undefined && values.longitude !== undefined) {
-    wrap.append(small(`📍 ${values[field.key] || ""} (${values.latitude}, ${values.longitude})`));
-  } else if (field.help) {
-    wrap.append(small(field.help));
-  }
+  const where = small("");
+  follow(() => {
+    const known = values.latitude !== undefined && values.longitude !== undefined;
+    where.textContent = known ? `📍 ${values[field.key] || ""} (${values.latitude}, ${values.longitude})` : field.help || "";
+  });
+  wrap.append(where);
   return wrap;
 }
 
@@ -1251,7 +1273,7 @@ function renderDisplayList(query) {
 }
 
 // reflow keeps every module inside the (possibly changed) page and grid.
-function reflow() {
+function reflow(leaving) {
   const g = grid();
   for (const m of modules()) {
     if (!m.config.cell) continue;
@@ -1260,7 +1282,7 @@ function reflow() {
     rs = Math.min(rs, g.rows);
     m.config.cell = [Math.min(c, g.columns - cs), Math.min(r, g.rows - rs), cs, rs];
   }
-  commit();
+  commit(leaving);
 }
 
 // ---------- keyboard ----------

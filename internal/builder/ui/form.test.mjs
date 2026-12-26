@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coerce, display, visible, missing, stripSecrets } from "./form.js";
+import { coerce, display, typed, visible, missing, stripSecrets } from "./form.js";
 
 test("coerce keeps JSON types: numeric select options stay numbers", () => {
   const sel = { kind: "select", options: [24, 12] };
@@ -21,6 +21,11 @@ test("lists are one entry per line in the form and comma-separated in settings.j
   assert.equal(display(f, ["x", "y"]), "x\ny");
   assert.equal(display({ kind: "text_list" }, null), "");
   assert.equal(coerce({ kind: "text_list" }, ""), undefined);
+});
+
+test("typed fields report their change on the way out, choices at once", () => {
+  for (const kind of ["text", "secret", "url", "url_list", "text_list", "number", "multiline"]) assert.equal(typed({ kind }), true, kind);
+  for (const kind of ["bool", "select"]) assert.equal(typed({ kind }), false, kind);
 });
 
 test("visible honours show_if", () => {
