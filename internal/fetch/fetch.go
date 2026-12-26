@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,13 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	neturl "net/url"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
 	"time"
-
-	"inkycal/internal/atomicfile"
 )
 
 const maxBody = 20 << 20 // 20 MiB, big calendars included
@@ -220,168 +212,4 @@ func (c *Client) once(ctx context.Context, r request) ([]byte, error) {
 		return nil, &StatusError{Method: method, URL: redact(r.url), Code: resp.StatusCode, Body: snippet}
 	}
 	return body, nil
-}
-
-// cacheKey names a request's cached answer. A GET keeps the key it always had, so an
-// update finds the cache it left.
-func (r request) cacheKey() string {
-	s := r.url + "\n" + r.header.Get("Authorization")
-	if r.method != http.MethodGet {
-		s = r.method + "\n" + s + "\n" + string(r.body)
-	}
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
-}
-
-func (c *Client) store(key string, body []byte) {
-	if c.CacheDir == "" {
-		return
-	}
-	if err := os.MkdirAll(c.CacheDir, 0o700); err != nil {
-		slog.Warn("cache dir", "err", err)
-		return
-	}
-	// no fsync: a wake does not wait for a copy that the next one fetches again
-	if err := atomicfile.Write(filepath.Join(c.CacheDir, key), body, 0o600, false); err != nil {
-		slog.Warn("cache write", "err", err)
-	}
-}
-
-// Prune deletes cached responses not refreshed within maxAge. Nothing that old is a
-// useful fallback, and URLs that change daily (xkcd random) would pile up otherwise.
-func (c *Client) Prune(maxAge time.Duration) {
-	if c == nil || c.CacheDir == "" {
-		return
-	}
-	entries, err := os.ReadDir(c.CacheDir)
-	if err != nil {
-		return
-	}
-	cutoff := time.Now().Add(-maxAge)
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && info.ModTime().Before(cutoff) {
-			os.Remove(filepath.Join(c.CacheDir, e.Name()))
-		}
-	}
-}
-
-func (c *Client) load(key string) ([]byte, time.Time, bool) {
-	if c.CacheDir == "" {
-		return nil, time.Time{}, false
-	}
-	p := filepath.Join(c.CacheDir, key)
-	st, err := os.Stat(p)
-	if err != nil {
-		return nil, time.Time{}, false
-	}
-	body, err := os.ReadFile(p)
-	if err != nil {
-		return nil, time.Time{}, false
-	}
-	return body, st.ModTime(), true
-}
-
-// Redact hides the secrets of a URL before it reaches a log or an error: a name and
-// password before the host, the query string (API keys) and path segments that are
-// tokens, as in the private calendar addresses of Google (private-…), iCloud, Outlook and
-// Nextcloud (public-calendars/…).
-func Redact(url string) string { return redact(url) }
-
-// urlInText and queryInText find what RedactText rewrites: URLs, and query strings
-// of anything else that looks like a path.
-var (
-	urlInText   = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
-	queryInText = regexp.MustCompile(`\?[^\s"'<>]+`)
-)
-
-// RedactText redacts every URL in a message, e.g. an error shown in the builder.
-func RedactText(msg string) string {
-	return queryInText.ReplaceAllString(urlInText.ReplaceAllStringFunc(msg, redact), "?…")
-}
-
-func redact(url string) string {
-	if i := strings.IndexByte(url, '?'); i >= 0 {
-		url = url[:i] + "?…"
-	}
-	scheme, rest, ok := strings.Cut(url, "://")
-	if !ok {
-		return url
-	}
-	segs := strings.Split(rest, "/")
-	if i := strings.LastIndexByte(segs[0], '@'); i >= 0 { // segs[0] is the host
-		segs[0] = "…" + segs[0][i:]
-	}
-	prev := segs[0]
-	for i, seg := range segs[1:] {
-		if tok := secretIn(prev, seg); tok != "" {
-			segs[i+1] = "…" + seg[len(tok):]
-			if strings.HasPrefix(tok, "private-") {
-				segs[i+1] = "private-" + segs[i+1]
-			}
-		}
-		prev = seg
-	}
-	return scheme + "://" + strings.Join(segs, "/")
-}
-
-// secretIn returns the token a path segment starts with, "" for an ordinary segment.
-// After it may come an extension (".ics") or the text after the URL (":").
-func secretIn(prev, seg string) string {
-	tok := seg
-	if i := strings.IndexFunc(seg, func(r rune) bool { return !isTokenRune(r) }); i >= 0 {
-		tok = seg[:i]
-	}
-	if len(tok) > len("private-") && strings.HasPrefix(tok, "private-") || prev == "public-calendars" || len(tok) >= 16 && isToken(tok) {
-		return tok
-	}
-	return ""
-}
-
-// hideSecrets blanks what Redact hides of the request's address, and its key, in an
-// answer: many error pages repeat the address they were asked for.
-func (r request) hideSecrets(answer string) string {
-	u, err := neturl.Parse(r.url)
-	if err != nil {
-		return answer // no answer comes from such an address
-	}
-	secrets := []string{strings.TrimPrefix(r.header.Get("Authorization"), "Bearer ")}
-	if password, ok := u.User.Password(); ok {
-		secrets = append(secrets, password)
-	}
-	for _, values := range u.Query() {
-		for _, v := range values {
-			secrets = append(secrets, v, neturl.QueryEscape(v))
-		}
-	}
-	prev := ""
-	for seg := range strings.SplitSeq(u.Path, "/") {
-		secrets = append(secrets, secretIn(prev, seg))
-		prev = seg
-	}
-	for _, secret := range secrets {
-		if len(secret) >= 6 { // shorter ones ("de") are no keys, and would garble the text
-			answer = strings.ReplaceAll(answer, secret, "…")
-		}
-	}
-	return answer
-}
-
-func isTokenRune(r rune) bool {
-	return r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' || r == '_'
-}
-
-// isToken: letters, digits, - and _ only, with both letters and digits.
-func isToken(s string) bool {
-	letter, digit := false, false
-	for _, r := range s {
-		switch {
-		case !isTokenRune(r):
-			return false
-		case r >= '0' && r <= '9':
-			digit = true
-		case r != '-' && r != '_':
-			letter = true
-		}
-	}
-	return letter && digit
 }
