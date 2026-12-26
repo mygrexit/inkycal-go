@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/picture"
@@ -406,6 +407,49 @@ func TestGenerateRandomFilter(t *testing.T) {
 	}
 	if tried != maxAttempts {
 		t.Errorf("tried %d comics, want %d", tried, maxAttempts)
+	}
+}
+
+// When no comic passes the filter, only the one shown decides whether the tile is stale,
+// not one that came from the cache and was put aside.
+func TestStaleIsThatOfTheComicShown(t *testing.T) {
+	now := time.Date(2026, 10, 13, 6, 0, 0, 0, time.UTC)
+	first, second := pick(now, 300, 0), pick(now, 300, 1)
+	for _, tc := range []struct {
+		name  string
+		shown int // the smallest of the comics, all too wide for the tile
+		want  bool
+	}{{"first pick shown", first, true}, {"second pick shown", second, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			down := false // the first pick answers from the cache only
+			f := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := 300
+				fmt.Sscanf(r.URL.Path, "/%d", &n)
+				switch {
+				case down && n == first:
+					w.WriteHeader(http.StatusServiceUnavailable)
+				case !strings.HasSuffix(r.URL.Path, ".png"):
+					fmt.Fprintf(w, `{"num":%d,"title":"T","img":"https://example.org/%d.png"}`, n, n)
+				case n == tc.shown:
+					w.Write(lineArt(1000, 40))
+				default:
+					w.Write(lineArt(1100, 40))
+				}
+			}))
+			m, err := Def.New(modulestest.Common(t, common480), json.RawMessage(`{"mode":"random","filter":"yes"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, down = range []bool{false, true} {
+				env := &modules.Env{Now: now, Loc: time.UTC, Fetch: f}
+				if _, err := m.Generate(context.Background(), env); err != nil {
+					t.Fatal(err)
+				}
+				if env.Stale != (down && tc.want) {
+					t.Errorf("first pick from the cache %v: stale = %v", down, env.Stale)
+				}
+			}
+		})
 	}
 }
 

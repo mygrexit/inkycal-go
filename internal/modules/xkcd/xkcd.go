@@ -222,6 +222,7 @@ func (m *Module) load(ctx context.Context, env *modules.Env, boxW, boxH int) (lo
 	}
 
 	var best loaded
+	var bestStale bool
 	var lastErr error
 	for attempt := range maxAttempts {
 		n := pick(env.Now, latest.Num, attempt)
@@ -238,11 +239,11 @@ func (m *Module) load(ctx context.Context, env *modules.Env, boxW, boxH int) (lo
 		}
 		slog.Info("xkcd: comic too big for the module, trying another", "num", n, "size", b.Size())
 		if best.img == nil || area(cand) < area(best) {
-			best = cand
-			env.Stale = env.Stale || stale
+			best, bestStale = cand, stale
 		}
 	}
 	if best.img != nil {
+		env.Stale = env.Stale || bestStale
 		return best, nil // nothing passed the filter: show the smallest
 	}
 	return loaded{}, lastErr
