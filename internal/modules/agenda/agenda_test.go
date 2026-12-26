@@ -71,7 +71,7 @@ func TestLayoutNoOrphanHeaderAndRepeatHeader(t *testing.T) {
 	rows := layout(items, cv, lh, 40, 2, 1000)
 	var got []string
 	for _, r := range rows {
-		got = append(got, r.text+"@"+string(rune('0'+r.col)))
+		got = append(got, r.title+"@"+string(rune('0'+r.col)))
 	}
 	// D2 would land on line 4 of column 0 with its event below the edge → moves to column 1
 	want := "D1@0|e1@0|e2@0|D2@1|e3@1|e4@1"
@@ -83,7 +83,7 @@ func TestLayoutNoOrphanHeaderAndRepeatHeader(t *testing.T) {
 	rows = layout(items, cv, lh, 40, 2, 1000)
 	got = nil
 	for _, r := range rows {
-		got = append(got, r.text+"@"+string(rune('0'+r.col)))
+		got = append(got, r.title+"@"+string(rune('0'+r.col)))
 	}
 	want = "D1@0|e1@0|e2@0|e3@0|D1@1|e4@1" // header repeated at the top of column 1
 	if strings.Join(got, "|") != want {
@@ -108,8 +108,8 @@ func TestLayoutClipsTitlesTallerThanAColumn(t *testing.T) {
 	items := []item{{isDate: true, title: "D1"}, {title: long}, {isDate: true, title: "D2"}, {title: "e2"}}
 	var got []string
 	for _, r := range layout(items, cv, 10, 40, 2, width) { // 4 lines per column
-		got = append(got, fmt.Sprintf("%s %d lines @%d,%d", r.text[:2], len(r.lines), r.col, r.y))
-		if n := len(r.lines); n > 0 && r.text == long && r.lines[n-1] != "wort wort …" {
+		got = append(got, fmt.Sprintf("%s %d lines @%d,%d", r.title[:2], len(r.lines), r.col, r.y))
+		if n := len(r.lines); n > 0 && r.title == long && r.lines[n-1] != "wort wort …" {
 			t.Errorf("the cut is not marked: %q", r.lines)
 		}
 	}
@@ -118,7 +118,7 @@ func TestLayoutClipsTitlesTallerThanAColumn(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 	// One line per column: the date alone says more than an empty tile.
-	if rows := layout(items, cv, 10, 15, 1, width); len(rows) != 1 || rows[0].text != "D1" {
+	if rows := layout(items, cv, 10, 15, 1, width); len(rows) != 1 || rows[0].title != "D1" {
 		t.Errorf("a tile one line high shows %+v, want the date", rows)
 	}
 }
