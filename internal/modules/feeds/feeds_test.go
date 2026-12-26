@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -188,26 +187,27 @@ func TestSmallTileShowsAHeadline(t *testing.T) {
 func TestArrange(t *testing.T) {
 	common := modulestest.Common(t, `{"size":[480,120],"padding_x":10,"padding_y":10,"fontsize":14}`)
 	in := []item{{Title: "1"}, {Title: "2"}, {Title: "3"}, {Title: "4"}, {Title: "5"}, {Title: "6"}}
-
-	m, err := Def.New(common, json.RawMessage(`{"feed_urls":"http://x/feed","shuffle_feeds":false}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := m.(*Module).arrange(slices.Clone(in)); !slices.Equal(got, in) {
-		t.Errorf("shuffle off changed order: %+v", got)
-	}
-
-	m2, err := Def.New(common, json.RawMessage(`{"feed_urls":"http://x/feed"}`)) // default: shuffle on
-	if err != nil {
-		t.Fatal(err)
-	}
-	mod := m2.(*Module)
-	mod.rnd = rand.New(rand.NewPCG(1, 2))
-	got := mod.arrange(slices.Clone(in))
-	sorted := slices.Clone(got)
-	slices.SortFunc(sorted, func(a, b item) int { return strings.Compare(a.Title, b.Title) })
-	if !slices.Equal(sorted, in) {
-		t.Errorf("shuffle lost or duplicated entries: %+v", got)
+	for cfg, shuffle := range map[string]bool{
+		`{"feed_urls":"http://x/feed","shuffle_feeds":false}`: false,
+		`{"feed_urls":"http://x/feed"}`:                       true, // the default
+	} {
+		m, err := Def.New(common, json.RawMessage(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		moved := false
+		for range 20 { // one shuffle in 720 keeps the order
+			got := slices.Clone(in)
+			m.(*Module).arrange(got)
+			moved = moved || !slices.Equal(got, in)
+			slices.SortFunc(got, func(a, b item) int { return strings.Compare(a.Title, b.Title) })
+			if !slices.Equal(got, in) {
+				t.Errorf("%s: entries lost or doubled: %+v", cfg, got)
+			}
+		}
+		if moved != shuffle {
+			t.Errorf("%s: order changed: %v, want %v", cfg, moved, shuffle)
+		}
 	}
 }
 

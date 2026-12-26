@@ -1,6 +1,8 @@
 package feeds
 
 import (
+	"slices"
+
 	"inkycal/internal/i18n"
 	"inkycal/internal/render"
 )
@@ -37,12 +39,7 @@ func newMetrics(c *render.Canvas, body int) metrics {
 
 // multiSource reports whether the entries come from more than one feed.
 func multiSource(items []item) bool {
-	for _, it := range items[min(1, len(items)):] {
-		if it.Source != items[0].Source {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(items, func(it item) bool { return it.Source != items[0].Source })
 }
 
 // layout stacks items from the top until the next would not fit above limit.
@@ -76,8 +73,7 @@ func layout(c *render.Canvas, items []item, m metrics, limit int) (out []block, 
 			if fit < max(1, len(b.Head)) {
 				break
 			}
-			sumLines := fit - len(b.Head)
-			b.Summary = c.Clip(c.WrapStyle(it.Summary, m.sum, c.W, c.W), sumLines, m.sum, c.W)
+			b.Summary = c.Clip(b.Summary, fit-len(b.Head), m.sum, c.W)
 			return append(out, b), i + 1
 		}
 		out = append(out, b)

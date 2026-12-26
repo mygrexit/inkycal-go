@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/mmcdole/gofeed"
 
@@ -27,7 +26,6 @@ type Module struct {
 	common  config.Common
 	urls    []string
 	shuffle bool
-	rnd     *rand.Rand
 }
 
 type rawConfig struct {
@@ -47,12 +45,7 @@ var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Modu
 	if len(rc.FeedURLs) == 0 {
 		return nil, modules.Missing("feed_urls")
 	}
-	return &Module{
-		common:  c,
-		urls:    rc.FeedURLs,
-		shuffle: rc.ShuffleFeeds.Or(true),
-		rnd:     rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b97f4a7c15)),
-	}, nil
+	return &Module{common: c, urls: rc.FeedURLs, shuffle: rc.ShuffleFeeds.Or(true)}, nil
 })
 
 // item is one feed entry as drawn: headline, summary and the feed it came from.
@@ -97,7 +90,6 @@ func fetchEntries(ctx context.Context, fc *fetch.Client, urls []string) ([]item,
 		out   []item
 		stale bool
 		errs  []error
-		ok    int
 	)
 	// Fetch in parallel (a wake waits for the slowest feed, not the sum), parse in order.
 	results := make([]fetch.Result, len(urls))
@@ -120,11 +112,10 @@ func fetchEntries(ctx context.Context, fc *fetch.Client, urls []string) ([]item,
 			errs = append(errs, problem.Mark(problem.BadResponse, fmt.Errorf("parse %s: %w", fetch.Redact(u), err)))
 			continue
 		}
-		ok++
 		stale = stale || res.Stale
 		out = append(out, entriesFromFeed(feed)...)
 	}
-	if ok == 0 {
+	if len(errs) == len(urls) {
 		return nil, false, fmt.Errorf("no feed could be loaded: %w", errors.Join(errs...))
 	}
 	for _, err := range errs {
@@ -133,12 +124,11 @@ func fetchEntries(ctx context.Context, fc *fetch.Client, urls []string) ([]item,
 	return out, stale, nil
 }
 
-// arrange shuffles the entries in place when shuffle_feeds is on.
-func (m *Module) arrange(entries []item) []item {
+// arrange shuffles the entries when shuffle_feeds is on.
+func (m *Module) arrange(entries []item) {
 	if m.shuffle {
-		m.rnd.Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
+		rand.Shuffle(len(entries), func(i, j int) { entries[i], entries[j] = entries[j], entries[i] })
 	}
-	return entries
 }
 
 func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas, error) {
@@ -147,7 +137,7 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 		return nil, err
 	}
 	env.Stale = env.Stale || stale
-	entries = m.arrange(entries)
+	m.arrange(entries)
 
 	w, h := m.common.InnerSize()
 	c := env.Canvas(w, h, render.FontDefault, int(m.common.FontSize))
