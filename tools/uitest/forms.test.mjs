@@ -1,6 +1,7 @@
 // Fields, focus and saving: what is typed or chosen reaches settings.json and nothing gets lost.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { open, text, base } from "./open.mjs";
 
 test("assistant: every 15 minutes replaces fixed update times", async t => {
@@ -237,4 +238,15 @@ test("a town that was typed but not picked is taken when there is only one, else
   await town.fill("");
   await page.keyboard.press("Tab");
   assert.equal(await town.inputValue(), "Neustadt, Germany", "left empty, the town stays what it was");
+});
+
+test("a broken file is named with the place of the mistake", async t => {
+  const { page, file } = await open(t, base([]));
+  writeFileSync(file, '{\n  "modules": [],\n}');
+  await page.reload();
+  await page.getByRole("heading", { name: "The builder cannot open your page" }).waitFor();
+  assert.match(await page.textContent("main"), /settings\.json has a mistake in line 3, column 1/);
+  writeFileSync(file, JSON.stringify(base([text([0, 0, 12, 4])])));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.waitForSelector(".tile");
 });

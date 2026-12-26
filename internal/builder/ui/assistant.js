@@ -1,12 +1,13 @@
 // The assistant: display, template, what the tiles need, updates. Four steps from an
 // empty page to one that works.
 import { $, h, button, icon, toast } from "./dom.js";
-import { state, modules, metaOf, titleOf, page, rectOf, replacePage, commit, defaultLanguage } from "./state.js";
+import { state, modules, metaOf, titleOf, page, panel, rectOf, replacePage, commit, defaultLanguage } from "./state.js";
 import { displayList, chooseDisplay } from "./displays.js";
 import { sample, loadSamples, onPreview } from "./preview.js";
 import { missing, question } from "./form.js";
 import { inkCss } from "./look.js";
-import { picture } from "./gallery.js";
+import { picture, openGallery } from "./gallery.js";
+import { panelName } from "./panels.js";
 import { moduleField } from "./inspector.js";
 import { updatesEditor } from "./updates.js";
 import { SCHEDULES, applySchedule, applyTemplate, templateFits, pickSchedule } from "./wizard.js";
@@ -20,6 +21,7 @@ const STEPS = [
 
 let at = 0;
 let save = () => {};
+let asked = new Set(); // what step 3 has asked for: it stays there, filled in, to change it
 
 const templatePicture = id => `templates/${id}.png`;
 
@@ -34,6 +36,7 @@ export function wireAssistant(onSave) {
 }
 
 export async function openAssistant() {
+  asked = new Set();
   await loadSamples((state.catalog.templates || []).map(t => templatePicture(t.id)));
   show(0);
   $("#wizard").showModal();
@@ -42,15 +45,23 @@ export async function openAssistant() {
 function next() {
   if (at < STEPS.length - 1) return show(at + 1);
   $("#wizard").close();
-  toast("Your page is ready. Save writes it for the panel.", ["Save", save]);
+  if (!modules().length) {
+    openGallery();
+    return toast("Now drag something onto your page.");
+  }
+  const ready = modules().every(m => !question(metaOf(m.name), m.config));
+  toast(ready ? "Your page is ready. Save writes it for the panel." : "Your page is there. The tiles say what they still need.", ["Save", save]);
 }
 
 function show(step) {
-  at = Math.max(0, step);
+  // an empty page needs nothing
+  if (STEPS[step].body === connectStep && !modules().length) step += step > at ? 1 : -1;
+  at = step;
   const { title, text, body } = STEPS[at];
-  $("#wizard-steps").replaceChildren(...STEPS.map((s, i) => h("li", { "aria-current": i === at ? "step" : null, class: i < at ? "done" : "" }, button(String(i + 1), () => show(i), { title: s.title, "aria-label": s.title }))));
+  $("#wizard-steps").replaceChildren(...STEPS.map((s, i) => h("li", { "aria-current": i === at ? "step" : null, class: i < at ? "done" : "" }, button(String(i + 1), () => i !== at && show(i), { title: s.title, "aria-label": s.title }))));
   $("#wizard-back").disabled = at === 0;
-  $("#wizard-next").textContent = at === STEPS.length - 1 ? "Done" : "Next";
+  $("#wizard-next").textContent = at === STEPS.length - 1 ? "Done" : at || !panel() ? "Next" : `Use ${panelName(panel())}`;
+  $("#wizard-next").disabled = !panel();
   $("#wizard-body").replaceChildren(h("h2", {}, title), h("p", { class: "muted" }, text), ...body());
   $("#wizard-body").scrollTop = 0;
 }
@@ -59,7 +70,7 @@ function show(step) {
 // needs something shows the sample of what it will be, as on the page itself.
 function mirror(canvas = $("#wizard .easel canvas")) {
   const paper = $("#paper");
-  if (!canvas || !paper.width) return;
+  if (!canvas || !paper.width || !modules().length) return; // an empty page is blank paper
   canvas.width = paper.width;
   canvas.height = paper.height;
   const ctx = canvas.getContext("2d");
@@ -95,7 +106,7 @@ function templateStep() {
   const option = (title, text, picture, onclick, disabled) => h("button", { type: "button", class: "template", onclick, disabled },
     h("span", { class: "poster" }, picture), h("strong", {}, title), h("small", {}, text));
   const own = h("canvas");
-  if (keep) mirror(own);
+  mirror(own);
   return [h("div", { class: "templates" },
     option(keep ? "Keep my page" : "Empty page", keep ? "Go on with the tiles you have." : "Drag in what you like.", own, () => show(at + 1)),
     (state.catalog.templates || []).map(tpl => {
@@ -117,10 +128,12 @@ function connectStep() {
     if (!meta) return;
     const needs = missing(meta, m.config);
     for (const f of meta.fields) {
-      const calendar = f.key === "ical_urls" && !m.config.ical_urls;
-      if (!calendar && (!needs.includes(f.key) || (f.advanced && f.kind !== "place"))) continue;
-      const shared = f.kind === "place" || calendar;
-      const key = shared ? f.key : `${f.key} ${i}`;
+      const calendar = f.key === "ical_urls";
+      const open = calendar ? !m.config.ical_urls : needs.includes(f.key) && !(f.advanced && f.kind !== "place");
+      const own = `${f.key} ${state.ids[i]}`;
+      if (!open && !asked.has(own)) continue;
+      asked.add(own);
+      const key = f.kind === "place" || calendar ? f.key : own;
       if (!questions.has(key)) questions.set(key, { field: f, tiles: [] });
       questions.get(key).tiles.push(m);
     }

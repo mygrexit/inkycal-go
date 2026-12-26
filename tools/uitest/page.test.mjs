@@ -123,7 +123,7 @@ test("the assistant asks for the town once and fills every weather tile", async 
 test("what a tile still needs is one click away, also after saving", async t => {
   const todo = { position: 1, name: "Todoist", config: { cell: [0, 0, 12, 4], padding_x: 16, padding_y: 12, fontsize: 14, language: "en" } };
   const { page } = await open(t, base([todo]));
-  await page.getByRole("button", { name: "Enter the Todoist API token" }).click();
+  await page.getByRole("button", { name: "Enter your Todoist token" }).click();
   assert.equal(await page.evaluate(() => document.activeElement.dataset.key), "api_key");
   await page.click("#save");
   await page.locator("#toast button").click();
@@ -205,4 +205,69 @@ test("the button that says what a tile needs is inside flat tiles too", async t 
     const outer = await tile.boundingBox(), inner = await tile.locator(".todo button").boundingBox();
     assert.ok(inner.y >= outer.y - 6 && inner.y + inner.height <= outer.y + outer.height + 6, `${JSON.stringify(inner)} in ${JSON.stringify(outer)}`);
   }
+});
+
+test("an empty page: the assistant shows paper, asks for nothing and ends at the gallery", async t => {
+  const { page } = await open(t);
+  assert.equal(await page.textContent("#wizard-next"), "Use 7.5″ V2 (B)");
+  assert.equal(await page.locator("#wizard .option").first().getAttribute("aria-pressed"), "true", "the chosen display comes first");
+  await page.click("#wizard-next");
+  await page.getByRole("button", { name: "Empty page" }).click();
+  assert.match(await page.textContent("#wizard-body"), /When should it update/);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => {
+    const c = document.querySelector("#wizard .easel canvas");
+    return [...c.getContext("2d").getImageData(0, 0, c.width, c.height).data].some(v => v && v < 200);
+  }), false, "something is written on the empty page");
+  await page.click("#wizard-back");
+  assert.match(await page.textContent("#wizard-body"), /What should it show/);
+  await page.click("#wizard-next");
+  await page.click("#wizard-next");
+  assert.match(await page.textContent("#toast"), /drag something onto your page/);
+});
+
+test("the assistant keeps its questions when you go back", async t => {
+  const todo = { position: 1, name: "Todoist", config: { cell: [0, 0, 12, 4], padding_x: 16, padding_y: 12, fontsize: 14, language: "en" } };
+  const { page } = await open(t, base([todo]));
+  await page.click("#wizard-open");
+  await page.click("#wizard-next");
+  await page.click("#wizard-next");
+  await page.locator("#wizard [data-key=api_key]").fill("wrong");
+  await page.click("#wizard-next");
+  await page.click("#wizard-back");
+  assert.equal(await page.locator("#wizard [data-key=api_key]").inputValue(), "wrong");
+});
+
+test("a tile that cannot be drawn says why, and a click opens its settings", async t => {
+  const bad = { position: 1, name: "Agenda", config: { cell: [0, 0, 12, 8], padding_x: 16, padding_y: 12, fontsize: 14, language: "en", ical_urls: "just nonsense" } };
+  const { page } = await open(t, base([bad]));
+  await page.locator(".todo .problem").click();
+  assert.match(await page.textContent(".todo .problem"), /not a web address/);
+  assert.match(await page.textContent("#module-error"), /not a web address/);
+});
+
+test("on a smaller display a tile grows to what it needs", async t => {
+  const small = (position, cell) => ({ position, name: "Weather", config: { cell, padding_x: 16, padding_y: 12, fontsize: 14, language: "en", provider: "open-meteo", location: "Hamburg,DE", latitude: 53.55, longitude: 9.99 } });
+  const { page } = await open(t, base([small(1, [0, 0, 12, 2]), text([0, 2, 12, 6], 2)]));
+  await page.click("#display-chip");
+  await page.locator("#display-list .option").filter({ hasText: "400 × 300" }).first().click();
+  const [first, second] = await cellsOf(page);
+  assert.ok(first[3] > 2, `still ${first}`);
+  assert.equal(second[1], first[3], "the one below made room");
+});
+
+test("a display the builder does not know: it asks for yours", async t => {
+  const { page } = await open(t, base([text([0, 0, 12, 4])], { model: "epd_99_in_9" }));
+  assert.match(await page.textContent("#display-dialog"), /does not know the display "epd_99_in_9"/);
+  assert.equal(await page.locator("#toast").isVisible(), false);
+  await page.locator("#display-list .option").first().click();
+  await page.waitForFunction(() => !document.body.classList.contains("arranging"));
+});
+
+test("on a full page a new tile gets a fair share", async t => {
+  const { page } = await open(t, base([text([0, 0, 12, 16])]));
+  await page.click("[data-module=Agenda]");
+  const [, added] = await cellsOf(page);
+  assert.ok(added[3] >= 4, `Agenda got ${added}`);
+  assert.match(await page.textContent("#toast"), /got smaller to make room/);
 });

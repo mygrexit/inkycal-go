@@ -160,7 +160,7 @@ function newElement(id) {
 function describe(el, m, i) {
   const [c, r, cs, rs] = m.config.cell;
   const ask = question(metaOf(m.name), m.config);
-  const error = !ask && state.errors[i];
+  const error = !ask && state.errors[i], id = state.ids[i];
   const look = effective(state.settings.theme, m.config.style);
   el.dataset.index = i;
   el.classList.toggle("selected", i === state.selected);
@@ -168,10 +168,11 @@ function describe(el, m, i) {
   el.style.setProperty("--paper", inkCss(look.colors.paper));
   el.setAttribute("aria-label", `${titleOf(m)}, column ${c + 1}, row ${r + 1}, ${cs} × ${rs}`);
   el.querySelector(".label").replaceChildren(...(error ? [icon("warn")] : []), titleOf(m));
-  const todo = el.querySelector(".todo");
-  if (todo.dataset.ask === (ask?.text || "")) return;
-  todo.dataset.ask = ask?.text || "";
-  todo.replaceChildren(...(ask ? [picture(m.name) || "", h("button", { type: "button", class: "primary", onclick: () => askFor(i, ask.key) }, icon("add"), ask.text)] : []));
+  const todo = el.querySelector(".todo"), text = ask?.text || (error && (error.hint || "This tile could not be drawn.")) || "";
+  if (todo.dataset.text === text) return;
+  todo.dataset.text = text;
+  const open = () => askFor(state.ids.indexOf(id), ask?.key);
+  todo.replaceChildren(...(text ? [picture(m.name) || "", h("button", { type: "button", class: ask ? "primary" : "primary problem", title: text, onclick: open }, icon(ask ? "add" : "warn"), h("span", {}, text))] : []));
 }
 
 // renderFree offers the largest free area.

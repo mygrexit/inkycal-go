@@ -174,13 +174,15 @@ export function append(entry, cell) {
 export const makeTile = name => newTile(state.catalog, name, borrow(state.catalog, name, modules()), defaultLanguage());
 
 // addTile puts a tile where there is most room, at most as big as wish. On a full page
-// another one gives up some: then its title is returned as shrunk. no: there is no room.
+// another one gives up as much as it can spare, and its title is returned as shrunk. no:
+// there is no room.
 export function addTile(entry, wish = wishFor(entry)) {
   const min = spansFor(entry);
   let shrunk;
   let cell = bestFree(grid(), cells(), min, wish);
   if (!cell) {
-    const room = makeRoom(grid(), cells(), minimums(), min);
+    const smaller = by => min.map((n, k) => Math.max(n, Math.round(wish[k] / by)));
+    const room = [1, 2, Infinity].map(by => makeRoom(grid(), cells(), minimums(), smaller(by))).find(Boolean);
     if (!room) return { no: true };
     const other = modules()[room.shrunk];
     putOn(other.config, room.cells[room.shrunk]);
@@ -245,6 +247,14 @@ export function reflow(how) {
     const w = Math.min(cs, g.columns), h = Math.min(rs, g.rows);
     putOn(m.config, [Math.min(c, g.columns - w), Math.min(r, g.rows - h), w, h]);
   }
+  // a cell of a smaller panel can be too small for a module: it grows, the others make room
+  modules().forEach((m, i) => {
+    const [minC, minR] = spansFor(m), [c, r, cs, rs] = m.config.cell;
+    if (cs >= minC && rs >= minR) return;
+    const w = Math.max(cs, minC), h = Math.max(rs, minR);
+    const want = [Math.min(c, g.columns - w), Math.min(r, g.rows - h), w, h];
+    arrange(g, cells(), minimums(), i, want, { pinned: true })?.forEach((cell, j) => putOn(modules()[j].config, cell));
+  });
   commit(how);
 }
 

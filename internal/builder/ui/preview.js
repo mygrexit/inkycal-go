@@ -2,7 +2,7 @@
 // the answer into pictures: the whole page as e-paper, and single tiles cut out of it.
 import { $, h } from "./dom.js";
 import { api } from "./api.js";
-import { state, modules, page, grid, panelInks } from "./state.js";
+import { state, modules, page, panel, grid, panelInks } from "./state.js";
 import { cellRect } from "./grid.js";
 import { toPaper, inkTone } from "./paper.js";
 
@@ -27,6 +27,7 @@ export function refreshData() {
 }
 
 async function draw() {
+  if (!panel()) return; // the dialog to choose one is open
   if (inFlight) {
     pending = true;
     return;

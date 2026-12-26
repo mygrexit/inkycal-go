@@ -7,7 +7,7 @@ import { autoFontOf } from "./tile.js";
 import { flag, missing, partition, question } from "./form.js";
 import { fieldInput, placeInput, calendarHelp, checkCalendar } from "./fields.js";
 import { lookEditor } from "./look.js";
-import { ORIENTATIONS } from "./panels.js";
+import { ORIENTATIONS, panelName } from "./panels.js";
 import { openDisplays, inkDots } from "./displays.js";
 import { updatesEditor } from "./updates.js";
 
@@ -177,11 +177,11 @@ function rawEditor(entry) {
   return h("label", { class: "field" }, area, err);
 }
 
-// askFor opens the settings of tile i with the cursor in the field it needs.
+// askFor opens the settings of tile i, with the cursor in the field key if there is one.
 export function askFor(i, key) {
   select(i);
   document.body.dataset.sheet = "inspector";
-  const input = $("#inspector").querySelector(`[data-key="${key}"], [data-key="${key}-0"]`);
+  const input = key && $("#inspector").querySelector(`[data-key="${key}"], [data-key="${key}-0"]`);
   input?.scrollIntoView({ block: "center" });
   input?.focus();
 }
@@ -203,7 +203,7 @@ function pageSettings() {
     heading("Page", narrow() ? "" : "Click a tile to change it, or drag one in from the left.", closeSheet),
     section("Display",
       h("button", { type: "button", class: "device", onclick: openDisplays }, icon("screen"),
-        h("span", {}, h("strong", {}, p ? p.name.split(" · ")[0] : "Choose your display"), p ? h("small", {}, `${p.w} × ${p.h} px`, inkDots(p.inks, true)) : null), h("span", { class: "go" }, "Change")),
+        h("span", {}, h("strong", {}, p ? panelName(p) : "Choose your display"), p ? h("small", {}, `${p.w} × ${p.h} px`, inkDots(p.inks, true)) : null), h("span", { class: "go" }, "Change")),
       fieldInput({ key: "orientation", label: "It hangs", help: "Turn it when the cable should leave on the other side", kind: "select", options: ORIENTATIONS.map(o => o.value), labels: Object.fromEntries(ORIENTATIONS.map(o => [String(o.value), o.label])), required: true },
         s.orientation ?? 0, on("orientation")),
       p?.inks === "bwr" ? fieldInput({ key: "colour_ink", label: "Its colour is", kind: "select", options: ["red", "yellow"], labels: { red: "Red", yellow: "Yellow" }, required: true }, s.colour_ink || "red", on("colour_ink")) : null),

@@ -1,11 +1,12 @@
 // inkycal builder: arrange the modules on the panel and see the page as the panel draws
 // it. This file starts it: loading, saving, the bar at the top, the keyboard.
-import { $, h, icon, toast, endOffer } from "./dom.js";
+import { $, h, button, icon, toast, endOffer } from "./dom.js";
 import { api, token } from "./api.js";
 import { state, modules, metaOf, titleOf, panel, cells, spansFor, grid, canUndo, canRedo, undo, redo, select, duplicateTile, step, resizeTo, toGrid, startOver, snapshot, isDirty, onChange } from "./state.js";
 import { resizeCell } from "./grid.js";
 import { normalize, question } from "./form.js";
 import { SCHEDULES, applySchedule } from "./wizard.js";
+import { panelName } from "./panels.js";
 import { loadFonts } from "./look.js";
 import { refreshData, onPreview } from "./preview.js";
 import { wireStage, setView, flash, remove } from "./stage.js";
@@ -24,7 +25,7 @@ function setStatus(text, kind = "") {
 
 function renderTop() {
   const p = panel();
-  $("#display-chip").replaceChildren(icon("screen"), h("span", {}, p ? p.name.split(" · ")[0].replace("Waveshare ", "") : "Choose your display"), p ? inkDots(p.inks, true) : "");
+  $("#display-chip").replaceChildren(icon("screen"), h("span", {}, p ? panelName(p) : "Choose your display"), p ? inkDots(p.inks, true) : "");
   $("#undo").disabled = !canUndo();
   $("#redo").disabled = !canRedo();
   document.body.classList.toggle("tile-selected", state.selected >= 0);
@@ -63,11 +64,14 @@ async function save() {
   }
 }
 
+// stopped takes the place of the page when there is nothing to work on.
+function stopped(title, text) {
+  document.body.className = "stopped";
+  document.body.replaceChildren(h("main", {}, icon("warn"), h("h1", {}, title), h("p", {}, text), button("Try again", () => location.reload(), { class: "primary" })));
+}
+
 async function load() {
-  if (!token) {
-    document.body.textContent = "Open the address the builder printed in the terminal (it contains #token=…).";
-    return;
-  }
+  if (!token) return stopped("Open the whole address", "The builder printed it in the terminal. It ends in #token=… and keeps other people in your network out.");
   let isNew = false, converted = "";
   try {
     state.catalog = await (await api("GET", "/api/catalog")).json();
@@ -79,14 +83,13 @@ async function load() {
     state.settings = isNew ? applySchedule(s, SCHEDULES.find(x => x.id === "daily")) : s;
     converted = toGrid();
     if (converted) toast(converted + " Nothing is written until you save.");
-    if (!panel()) toast(`"${s.model}" is not a display the builder knows.`, ["Choose yours", openDisplays]);
   } catch (err) {
-    document.body.textContent = "Could not load: " + err.message;
-    return;
+    return stopped("The builder cannot open your page", err.message);
   }
   document.body.classList.remove("loading");
   startOver({ asSaved: !isNew && !converted });
   if (isNew) openAssistant();
+  else if (!panel()) openDisplays({ unknown: state.settings.model });
 }
 
 // ---------- keyboard ----------

@@ -1,9 +1,9 @@
 // Choosing the display: every panel drawn to scale, searchable by its words.
 import { $, h } from "./dom.js";
-import { state, reflow } from "./state.js";
+import { state, panel, reflow } from "./state.js";
 import { css, inkCss } from "./look.js";
 import { inkTone } from "./paper.js";
-import { groupPanels } from "./panels.js";
+import { groupPanels, panelName } from "./panels.js";
 
 const DOTS = { bw: ["black", "white"], bwr: ["black", "white", "colour"], gray16: ["black", "colour", "white"] };
 
@@ -14,12 +14,14 @@ export const inkDots = (inks, own) => h("span", { class: "inks" }, (DOTS[inks] |
   return dot;
 }));
 
-// displayList is a search field above the panels that match; onPick gets the model.
+// displayList is a search field above the panels that match, the chosen one first; onPick
+// gets the model.
 export function displayList(onPick) {
   const list = h("div", { class: "displays" });
   const search = h("input", { type: "search", class: "wide", placeholder: "Search, e.g. 7.5 red", "aria-label": "Search displays", oninput: () => fill() });
   const fill = () => {
-    list.replaceChildren(...groupPanels(state.catalog.panel_list || [], search.value).flatMap(g => [
+    const now = !search.value && panel() ? [{ group: "Chosen", panels: [panel()] }] : [];
+    list.replaceChildren(...[...now, ...groupPanels(state.catalog.panel_list || [], search.value)].flatMap(g => [
       h("h4", {}, g.group),
       h("div", { class: "tiles-of" }, g.panels.map(p => {
         const shape = h("span", { class: "shape" }); // portrait, as it hangs; 5 px for an inch
@@ -28,7 +30,7 @@ export function displayList(onPick) {
         shape.style.height = `${(Math.max(p.w, p.h) / diagonal) * p.inches * 5}px`;
         return h("button", { type: "button", class: "option", "aria-pressed": String(p.model === state.settings.model), onclick: () => onPick(p.model) },
           h("span", { class: "scale-box" }, shape),
-          h("span", {}, h("strong", {}, p.name.split(" · ")[0]), h("small", {}, `${p.w} × ${p.h} px`, inkDots(p.inks)), p.hint ? h("small", {}, p.hint) : null));
+          h("span", {}, h("strong", {}, panelName(p)), h("small", {}, `${p.w} × ${p.h} px`, inkDots(p.inks)), p.hint ? h("small", {}, p.hint) : null));
       })),
     ]));
     if (!list.children.length) list.replaceChildren(h("p", { class: "muted" }, "No display matches."));
@@ -43,8 +45,10 @@ export const chooseDisplay = model => {
   reflow();
 };
 
-export function openDisplays() {
+// openDisplays: unknown is a model from the file that the builder does not know.
+export function openDisplays({ unknown } = {}) {
   const dialog = $("#display-dialog");
+  $("#display-unknown").textContent = unknown ? `The builder does not know the display "${unknown}" of this file. Choose yours.` : "";
   const [search, list] = displayList(model => {
     dialog.close();
     chooseDisplay(model);
