@@ -1,6 +1,7 @@
 package epd
 
 import (
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -57,8 +58,7 @@ func (e *epd12in48V2) setTemperature() error {
 // can overlap the module fetch. Not safe for concurrent use with Show or Clear.
 func (e *epd12in48V2) Prepare() error {
 	if err := e.init(); err != nil {
-		e.bus.Close()
-		return err
+		return errors.Join(err, e.bus.Close())
 	}
 	e.ready = true
 	return nil

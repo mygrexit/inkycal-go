@@ -222,7 +222,7 @@ func (e *it8951) load4bpp(buf []byte, w, h int, addr uint32) error {
 	}
 	n := (w * 4 / 8) / 2 * h
 	wire := make([]byte, 2*n)
-	for k := 0; k < n; k++ { // UWORD from little-endian memory, written >>8 then low byte
+	for k := range n { // UWORD from little-endian memory, written >>8 then low byte
 		wire[2*k], wire[2*k+1] = buf[2*k+1], buf[2*k]
 	}
 	if err := e.bus.Write(wire); err != nil {
@@ -253,8 +253,8 @@ func (e *it8951) showGrey(d itDevInfo, grey []byte) error {
 	height := d.panelH
 	stride := (width*4 + 7) / 8
 	buf := filled(stride*height, 0xFF) // Paint_Clear(WHITE)
-	for y := 0; y < e.h; y++ {         // GUI_ReadBmp → DrawMatrix → Paint_SetPixel
-		for x := 0; x < e.w; x++ {
+	for y := range e.h {               // GUI_ReadBmp → DrawMatrix → Paint_SetPixel
+		for x := range e.w {
 			if x > width || y > height { // Paint_SetPixel's bounds check (sic: >)
 				continue
 			}
@@ -312,8 +312,8 @@ func (e *it8951) session(grey []byte) error {
 func (e *it8951) greyLevels(f render.Frame) []byte {
 	stride := (f.W + 7) / 8
 	out := make([]byte, f.W*f.H)
-	for y := 0; y < f.H; y++ {
-		for x := 0; x < f.W; x++ {
+	for y := range f.H {
+		for x := range f.W {
 			sx := x
 			if e.mirror {
 				sx = f.W - 1 - x

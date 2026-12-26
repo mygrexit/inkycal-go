@@ -32,15 +32,11 @@ const (
 
 // spiIocTransfer is struct spi_ioc_transfer (linux/spi/spidev.h).
 type spiIocTransfer struct {
-	txBuf, rxBuf   uint64
-	len, speedHz   uint32
-	delayUsecs     uint16
-	bitsPerWord    uint8
-	csChange       uint8
-	txNbits        uint8
-	rxNbits        uint8
-	wordDelayUsecs uint8
-	pad            uint8
+	txBuf, rxBuf uint64
+	len, speedHz uint32
+	delayUsecs   uint16
+	bitsPerWord  uint8
+	_            [5]uint8 // cs_change, tx_nbits, rx_nbits, word_delay_usecs, pad
 }
 
 type it8951LinuxBus struct {

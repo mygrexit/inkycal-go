@@ -193,8 +193,7 @@ func checkFrame(f render.Frame, w, h int) error {
 func session(closeBus func() error, init, body, deepSleep func() error) error {
 	for _, step := range []func() error{init, body, deepSleep} {
 		if err := step(); err != nil {
-			closeBus()
-			return err
+			return errors.Join(err, closeBus())
 		}
 	}
 	return nil

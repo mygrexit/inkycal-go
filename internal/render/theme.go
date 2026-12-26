@@ -1,6 +1,7 @@
 package render
 
 import (
+	"errors"
 	"image"
 	"maps"
 	"path/filepath"
@@ -115,8 +116,7 @@ func (f *fallbackFace) pick(r rune) font.Face {
 }
 
 func (f *fallbackFace) Close() error {
-	f.fallback.Close()
-	return f.primary.Close()
+	return errors.Join(f.fallback.Close(), f.primary.Close())
 }
 
 func (f *fallbackFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {

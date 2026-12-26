@@ -10,8 +10,8 @@ import (
 
 func inkBox(c *Canvas) (x0, y0, x1, y1 int, ok bool) {
 	x0, y0 = c.W, c.H
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			if b, col := c.InkAt(x, y); b || col {
 				x0, y0, x1, y1, ok = min(x0, x), min(y0, y), max(x1, x), max(y1, y), true
 			}

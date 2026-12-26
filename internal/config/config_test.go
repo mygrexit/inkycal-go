@@ -1,9 +1,10 @@
 package config
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
+
+	"inkycal/internal/testkit"
 )
 
 const pythonSettings = `{
@@ -22,9 +23,7 @@ const pythonSettings = `{
 func writeTemp(t *testing.T, content string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, p, content)
 	return p
 }
 
@@ -104,9 +103,7 @@ func TestFindSettings(t *testing.T) {
 }
 
 func TestLoadRejectsBadUpdateTimes(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "settings.json")
-	os.WriteFile(p, []byte(`{"model":"epd_7_in_5_v2_colour","update_times":["6 Uhr"],"modules":[]}`), 0o600)
-	if _, err := Load(p); err == nil {
+	if _, err := Load(writeTemp(t, `{"model":"epd_7_in_5_v2_colour","update_times":["6 Uhr"],"modules":[]}`)); err == nil {
 		t.Error("invalid update_times accepted")
 	}
 }

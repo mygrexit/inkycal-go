@@ -11,8 +11,8 @@ import (
 // testFrame12 marks every byte with its row and column so slicing errors show up.
 func testFrame12() render.Frame {
 	f := render.Frame{W: 1304, H: 984, Black: make([]byte, 163*984), Red: make([]byte, 163*984)}
-	for y := 0; y < 984; y++ {
-		for x := 0; x < 163; x++ {
+	for y := range 984 {
+		for x := range 163 {
 			f.Black[y*163+x] = byte(y*7 + x)
 			f.Red[y*163+x] = byte(y*3 + x*5)
 		}

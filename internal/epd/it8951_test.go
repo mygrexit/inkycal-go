@@ -86,7 +86,7 @@ func (b *fakeIT8951) Read(n int) ([]uint16, error) {
 // little-endian UWORD high byte first, so every byte pair is swapped.
 func expectedWire(nib func(x, y int) byte, w, h int) []byte {
 	mem := make([]byte, 0, w/2*h)
-	for y := 0; y < h; y++ {
+	for y := range h {
 		for x := 0; x < w; x += 2 {
 			mem = append(mem, nib(x+1, y)<<4|nib(x, y))
 		}

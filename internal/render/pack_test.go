@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-func bitSet(plane []byte, w, x, y int) bool {
-	stride := (w + 7) / 8
-	return plane[y*stride+x/8]&(0x80>>(x%8)) != 0
-}
+// bitSet reads a pixel of a plane that is one byte (8 px) wide.
+func bitSet(plane []byte, x, y int) bool { return plane[y]&(0x80>>x) != 0 }
 
 func TestPackRotatesPortraitCounterClockwise(t *testing.T) {
 	c := NewCanvas(4, 8, FontDefault, 14) // portrait for an 8x4 panel
@@ -18,13 +16,13 @@ func TestPackRotatesPortraitCounterClockwise(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bitSet(f.Black, 8, 0, 0) {
+	if bitSet(f.Black, 0, 0) {
 		t.Error("expected black (bit 0) at panel (0,0)")
 	}
-	if !bitSet(f.Red, 8, 0, 3) {
+	if !bitSet(f.Red, 0, 3) {
 		t.Error("expected red at panel (0,3)")
 	}
-	if !bitSet(f.Black, 8, 7, 3) || bitSet(f.Red, 8, 7, 3) {
+	if !bitSet(f.Black, 7, 3) || bitSet(f.Red, 7, 3) {
 		t.Error("untouched pixel must be white")
 	}
 }
@@ -36,10 +34,10 @@ func TestPackOrientation180(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bitSet(f.Black, 8, 7, 3) {
+	if bitSet(f.Black, 7, 3) {
 		t.Error("expected black at (7,3) after 180° flip")
 	}
-	if !bitSet(f.Black, 8, 0, 0) {
+	if !bitSet(f.Black, 0, 0) {
 		t.Error("(0,0) must be white after flip")
 	}
 }

@@ -10,7 +10,7 @@ func TestRectTilesTheAreaExactly(t *testing.T) {
 	g := Grid{Columns: 12, Rows: 16}
 	// 1304 is not divisible by 16 and 981 not by 12: neighbours must share edges.
 	w, h := 981, 1304
-	for col := 0; col < g.Columns; col++ {
+	for col := range g.Columns {
 		a := g.Rect(Cell{col, 0, 1, 1}, w, h)
 		if col+1 < g.Columns {
 			b := g.Rect(Cell{col + 1, 0, 1, 1}, w, h)

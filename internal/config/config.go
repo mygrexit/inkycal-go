@@ -3,12 +3,13 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"inkycal/internal/layout"
 	"inkycal/internal/problem"
@@ -189,7 +190,7 @@ func decode(data []byte, name string) (_ *Settings, badTheme, err error) {
 	if _, err := schedule.ParseTimes(s.UpdateTimes); err != nil {
 		return nil, nil, err
 	}
-	sort.SliceStable(s.Modules, func(i, j int) bool { return s.Modules[i].Position < s.Modules[j].Position })
+	slices.SortStableFunc(s.Modules, func(a, b ModuleEntry) int { return cmp.Compare(a.Position, b.Position) })
 	return &s, badTheme, nil
 }
 
@@ -210,14 +211,12 @@ func decodeTheme(raw json.RawMessage) (*Style, error) {
 
 // FindSettings returns explicit if set, else $INKYCAL_SETTINGS_PATH, else the first existing SearchPaths entry.
 func FindSettings(explicit string) (string, error) {
-	candidates := []string{}
-	if explicit != "" {
-		candidates = append(candidates, explicit)
-	} else {
+	candidates := []string{explicit}
+	if explicit == "" {
+		candidates = SearchPaths
 		if env := os.Getenv("INKYCAL_SETTINGS_PATH"); env != "" {
-			candidates = append(candidates, env)
+			candidates = append([]string{env}, SearchPaths...)
 		}
-		candidates = append(candidates, SearchPaths...)
 	}
 	for _, p := range candidates {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {

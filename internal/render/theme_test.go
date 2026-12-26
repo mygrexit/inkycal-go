@@ -5,12 +5,14 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 func inkCount(c *Canvas) int {
 	n := 0
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			if b, col := c.InkAt(x, y); b || col {
 				n++
 			}
@@ -98,22 +100,25 @@ func TestCustomFontPickedUpWhenWrittenLater(t *testing.T) {
 	dir := t.TempDir()
 	th := &Theme{Fonts: map[FontID]FontSource{FontRegular: {File: "late.ttf"}}, Base: dir}
 	before := drawWord(NewThemedCanvas(300, 60, FontDefault, 14, th), "Hamburg")
-	serif, err := os.ReadFile("fonts/NotoSerif-Regular.ttf")
-	if err != nil {
-		t.Fatal(err)
+	font := filepath.Join(dir, "late.ttf")
+	replaceWith := func(name string) {
+		data, err := fontFS.ReadFile("fonts/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testkit.WriteFile(t, font, string(data))
 	}
-	if err := os.WriteFile(filepath.Join(dir, "late.ttf"), serif, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	replaceWith("NotoSerif-Regular.ttf")
 	after := drawWord(NewThemedCanvas(300, 60, FontDefault, 14, th), "Hamburg")
 	if samePixels(before, after) {
 		t.Error("font written after a failed load is not used")
 	}
 	// replacing the file with another font is picked up too
-	mono, _ := os.ReadFile("fonts/NotoSansMono-Regular.ttf")
-	os.WriteFile(filepath.Join(dir, "late.ttf"), mono, 0o644)
+	replaceWith("NotoSansMono-Regular.ttf")
 	later := time.Now().Add(time.Second)
-	os.Chtimes(filepath.Join(dir, "late.ttf"), later, later)
+	if err := os.Chtimes(font, later, later); err != nil {
+		t.Fatal(err)
+	}
 	if samePixels(after, drawWord(NewThemedCanvas(300, 60, FontDefault, 14, th), "Hamburg")) {
 		t.Error("a replaced font file is not picked up")
 	}

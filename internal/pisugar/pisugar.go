@@ -32,8 +32,9 @@ func (c *Client) exec(ctx context.Context, cmd string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("pisugar: %w", err)
 	}
-	defer conn.Close()
-	defer context.AfterFunc(ctx, func() { conn.Close() })() // ends a read that waits for a reply
+	hangUp := func() { _ = conn.Close() } // the reply is all that counts
+	defer hangUp()
+	defer context.AfterFunc(ctx, hangUp)() // ends a read that waits for a reply
 	if _, err := conn.Write([]byte(cmd + "\n")); err != nil {
 		return "", fmt.Errorf("pisugar %q: %w", cmd, cmp.Or(ctx.Err(), err))
 	}

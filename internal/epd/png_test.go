@@ -1,7 +1,9 @@
 package epd
 
 import (
+	"bytes"
 	"errors"
+	"image"
 	"image/color"
 	"image/png"
 	"os"
@@ -34,15 +36,7 @@ func TestImageFileWritesPortraitCanvas(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"getbuffer_image.png", "display_image.png"} {
-				r, err := os.Open(filepath.Join(dir, name))
-				if err != nil {
-					t.Fatal(err)
-				}
-				img, err := png.Decode(r)
-				r.Close()
-				if err != nil {
-					t.Fatal(err)
-				}
+				img := readPNG(t, filepath.Join(dir, name))
 				if b := img.Bounds(); b.Dx() != tc.h || b.Dy() != tc.w {
 					t.Fatalf("%s: %v, want portrait %dx%d", name, b, tc.h, tc.w)
 				}
@@ -62,21 +56,26 @@ func TestImageFileWritesPortraitCanvas(t *testing.T) {
 	}
 }
 
+func readPNG(t *testing.T, path string) image.Image {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
 func TestImageFileClearEndsWhite(t *testing.T) {
 	dir := t.TempDir()
 	d := newImageFile(dir, 800, 480)
 	if err := d.Clear(1); err != nil {
 		t.Fatal(err)
 	}
-	r, err := os.Open(filepath.Join(dir, "display_image.png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	img, err := png.Decode(r)
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := readPNG(t, filepath.Join(dir, "display_image.png"))
 	if got := color.NRGBAModel.Convert(img.At(5, 5)).(color.NRGBA); got != (color.NRGBA{255, 255, 255, 255}) {
 		t.Errorf("after clear: %v", got)
 	}
@@ -90,16 +89,7 @@ func TestPNGDisplay(t *testing.T) {
 	if err := d.Show(f); err != nil {
 		t.Fatal(err)
 	}
-	fh, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer fh.Close()
-	img, err := png.Decode(fh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b := img.Bounds(); b.Dx() != 800 || b.Dy() != 480 {
+	if b := readPNG(t, path).Bounds(); b.Dx() != 800 || b.Dy() != 480 {
 		t.Errorf("png size %v", b)
 	}
 }

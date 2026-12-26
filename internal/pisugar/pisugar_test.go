@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -19,11 +20,20 @@ type fakeServer struct {
 	got     []string
 }
 
-func startFake(t *testing.T, replies map[string]string) *fakeServer {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+// listen opens a port that the test's end closes.
+func listen(t *testing.T) net.Listener {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ln.Close() }) // a test may have closed it
+	return ln
+}
+
+func startFake(t *testing.T, replies map[string]string) *fakeServer {
+	ln := listen(t)
 	s := &fakeServer{ln: ln, replies: replies}
 	go func() {
 		for {
@@ -32,7 +42,7 @@ func startFake(t *testing.T, replies map[string]string) *fakeServer {
 				return
 			}
 			go func(conn net.Conn) {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }() // the client may be gone
 				line, _ := bufio.NewReader(conn).ReadString('\n')
 				line = strings.TrimSpace(line)
 				s.mu.Lock()
@@ -44,13 +54,12 @@ func startFake(t *testing.T, replies map[string]string) *fakeServer {
 						best = prefix
 					}
 				}
-				if best != "" {
-					conn.Write([]byte(s.replies[best]))
+				if _, err := io.WriteString(conn, s.replies[best]); err != nil {
+					t.Error(err)
 				}
 			}(conn)
 		}
 	}()
-	t.Cleanup(func() { ln.Close() })
 	return s
 }
 
@@ -95,11 +104,7 @@ func TestActionFailure(t *testing.T) {
 // Neither a server that does not come up nor one that never answers holds up a stop of the
 // service, and both end after the client's timeout.
 func TestGivesUp(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0") // accepts, says nothing
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
+	ln := listen(t) // accepts, says nothing
 	for name, addr := range map[string]string{"silent server": ln.Addr().String(), "no server": "127.0.0.1:1"} {
 		c := &Client{Addr: addr, Timeout: 50 * time.Millisecond}
 		if _, err := c.Battery(t.Context()); err == nil {
@@ -115,10 +120,11 @@ func TestGivesUp(t *testing.T) {
 }
 
 func TestServerDown(t *testing.T) {
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	addr := ln.Addr().String()
-	ln.Close()
-	c := New(addr)
+	ln := listen(t)
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c := New(ln.Addr().String())
 	c.Timeout = 300 * time.Millisecond
 	if _, err := c.Battery(t.Context()); err == nil {
 		t.Fatal("expected error")

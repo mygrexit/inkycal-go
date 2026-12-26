@@ -91,7 +91,7 @@ func pixels4bpp(black, red []byte) []byte {
 		if red != nil {
 			r = red[i]
 		}
-		for j := 0; j < 8; j++ {
+		for j := range 8 {
 			bit := byte(0x80 >> j)
 			px := byte(0x03)
 			switch {

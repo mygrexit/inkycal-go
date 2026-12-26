@@ -26,8 +26,8 @@ func TestRecolorInverts(t *testing.T) {
 func TestRecolorAccentToBlack(t *testing.T) {
 	c := sample()
 	c.Recolor(InkMap{Paper: InkWhite, Ink: InkBlack, Accent: InkBlack})
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
+	for y := range c.H {
+		for x := range c.W {
 			if _, col := c.InkAt(x, y); col {
 				t.Fatalf("colour ink left at %d,%d", x, y)
 			}
