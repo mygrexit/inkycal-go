@@ -93,8 +93,11 @@ export function optionLabel(field, option, examples, lang) {
   return key;
 }
 
+const PICTURES = ["Inkyimage", "Slideshow", "Inkyserver"];
+
 // normalize fills in what older (upstream) settings leave implicit, so the inspector
-// shows the right fields: a TextToDisplay without "source" reads its filepath.
+// shows what the panel does: a TextToDisplay without "source" reads its filepath, a
+// picture without "palette" is black and white (a new tile starts with the colour).
 export function normalize(name, config) {
   if (name === "TextToDisplay" && !config.source) {
     const p = String(config.filepath || "").toLowerCase();
@@ -104,6 +107,7 @@ export function normalize(name, config) {
   if ((name === "Weather" || name === "Fullweather") && !config.provider) {
     return { ...config, provider: config.api_key ? "openweathermap" : "open-meteo" };
   }
+  if (PICTURES.includes(name) && !config.palette) return { ...config, palette: "bw" };
   return config;
 }
 

@@ -111,6 +111,14 @@ test("normalize keeps upstream weather on OpenWeatherMap", async () => {
   assert.equal(normalize("Fullweather", { latitude: 1 }).provider, "open-meteo");
 });
 
+test("normalize shows a picture without a palette as the panel draws it: black and white", async () => {
+  const { normalize } = await import("./form.js");
+  for (const name of ["Inkyimage", "Slideshow", "Inkyserver"]) {
+    assert.equal(normalize(name, { path: "/a.png" }).palette, "bw");
+    assert.equal(normalize(name, { path: "/a.png", palette: "bwr" }).palette, "bwr");
+  }
+});
+
 test("choosing Other… keeps the current value until something is typed", async () => {
   const { selectRead } = await import("./form.js");
   const f = { key: "date_format", kind: "select", options: ["D MMM"], custom: true };
