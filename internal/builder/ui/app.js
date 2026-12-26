@@ -1,7 +1,7 @@
 // inkycal builder: places modules on the grid and shows the page as the panel renders it.
 import { cellRect, fits, minSpans, bestFree, makeRoom, nudge, fromLegacy, moveCell, resizeCell } from "./grid.js";
 import { newTile, placeTile, autoFontOf, innerOf } from "./tile.js";
-import { coerce, display, typed, missing, partition, optionLabel, normalize, selectRead } from "./form.js";
+import { coerce, display, flag, typed, missing, partition, optionLabel, normalize, selectRead } from "./form.js";
 import { toPaper } from "./paper.js";
 import { groupPanels, ORIENTATIONS } from "./panels.js";
 import { paletteGroups, tileTitle } from "./palette.js";
@@ -93,7 +93,7 @@ const cells = () => modules().map(m => m.config.cell);
 function page() {
   const { w, h } = state.catalog.panels[state.settings.model] || { w: 800, h: 480 };
   const pageW = h, pageH = w; // portrait, as the panel lays it out
-  const info = state.settings.info_section ? Number(state.settings.info_section_height) || 70 : 0;
+  const info = flag(state.settings.info_section) ? Number(state.settings.info_section_height) || 70 : 0;
   return { pageW, pageH, info, areaH: pageH - info };
 }
 
@@ -524,7 +524,7 @@ function fieldInput(field, value, onChange) {
     case "bool":
       input = document.createElement("input");
       input.type = "checkbox";
-      input.checked = Boolean(shown);
+      input.checked = shown;
       wrap.append(input, title);
       break;
     case "select": {
@@ -794,7 +794,7 @@ function renderPageSettings(box) {
   look.append(fieldInput({ key: "dividers", label: "Hairlines between modules", kind: "bool" }, s.dividers, on("dividers")));
   look.append(fieldInput({ key: "border_around_modules", label: "Border around modules", kind: "bool" }, s.border_around_modules, on("border_around_modules")));
   look.append(fieldInput({ key: "info_section", label: "Info line (time, battery)", kind: "bool" }, s.info_section, onReflow("info_section")));
-  if (s.info_section) {
+  if (flag(s.info_section)) {
     look.append(fieldInput({ key: "info_section_height", label: "Info line height (px)", kind: "number" }, s.info_section_height, onReflow("info_section_height")));
   }
   box.append(look);

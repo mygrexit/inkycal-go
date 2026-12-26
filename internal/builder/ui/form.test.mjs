@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coerce, display, typed, visible, missing, stripSecrets } from "./form.js";
+import { coerce, display, flag, typed, visible, missing, stripSecrets } from "./form.js";
 
 test("coerce keeps JSON types: numeric select options stay numbers", () => {
   const sel = { kind: "select", options: [24, 12] };
@@ -21,6 +21,17 @@ test("lists are one entry per line in the form and comma-separated in settings.j
   assert.equal(display(f, ["x", "y"]), "x\ny");
   assert.equal(display({ kind: "text_list" }, null), "");
   assert.equal(coerce({ kind: "text_list" }, ""), undefined);
+});
+
+test("a switch shows what the panel does: the default without a value, text like a boolean", () => {
+  const events = { key: "show_events", kind: "bool", default: true };
+  assert.equal(display(events, undefined), true);
+  assert.equal(display(events, false), false);
+  assert.equal(display(events, null), false); // as config.FlexBool reads it
+  assert.equal(display(events, "False"), false);
+  assert.equal(display({ kind: "bool" }, "True"), true);
+  assert.equal(display({ kind: "bool" }, undefined), false);
+  assert.equal(flag("False"), false);
 });
 
 test("an address keeps its own commas, two on one line stay two", () => {

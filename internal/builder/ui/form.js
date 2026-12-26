@@ -35,9 +35,14 @@ export function coerce(field, raw) {
   return s === "" ? undefined : s;
 }
 
-// display turns a settings.json value into the input's value.
+// flag reads a switch like config.FlexBool: upstream files have "True" and "False" as text.
+export const flag = value => String(value).trim().toLowerCase() === "true";
+
+// display turns a settings.json value into the input's value. A switch without a value
+// shows the module's default, as that is what the panel uses.
 export function display(field, value) {
-  if (value === undefined || value === null) return field.kind === "bool" ? false : "";
+  if (field.kind === "bool") return flag(value === undefined ? field.default : value);
+  if (value === undefined || value === null) return "";
   if (isList(field.kind)) {
     const items = Array.isArray(value) ? value : String(value).split(",");
     return items.map(s => String(s).trim()).filter(Boolean).join("\n");
