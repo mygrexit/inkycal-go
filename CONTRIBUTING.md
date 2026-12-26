@@ -33,13 +33,15 @@ go run ./cmd/inkycal --mode dry-run --settings tools/wakebench/settings.json
 
 ```mermaid
 flowchart LR
-  settings[settings.json] --> cycle
-  subgraph cycle [one update, internal/app]
+  settings["settings.json"] --> cycle
+  subgraph cycle ["one update (internal/app)"]
     direction LR
-    load[load every tile<br>in parallel] --> page[draw the page<br>internal/render] --> panel[send it to the panel<br>internal/epd] --> alarm[set the alarm,<br>power off]
+    load["load every tile<br/>in parallel"] --> page["draw the page<br/>internal/render"]
+    page --> panel["send it to the panel<br/>internal/epd"] --> off["power off"]
+    page --> alarm["set the next alarm<br/>internal/pisugar"] --> off
   end
-  web[(weather, calendars, …)] --> load
-  settings <--> builder[builder<br>internal/builder]
+  web[("weather, calendars, …")] --> load
+  settings <--> builder["builder<br/>internal/builder"]
   builder -. same code .-> page
 ```
 

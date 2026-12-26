@@ -54,7 +54,7 @@ async function save() {
     if (isDirty()) return renderTop(); // edited while the file was written
     const open = modules().map((m, i) => ({ i, m, ask: question(metaOf(m.name), m.config) })).filter(x => x.ask);
     setStatus("Saved");
-    if (!open.length) toast("Saved. The panel shows it at its next update.");
+    if (!open.length) toast("Saved. The panel shows it when it wakes or restarts.");
     else toast(`Saved, but ${titleOf(open[0].m)} still needs something.`, [open[0].ask.text, () => askFor(open[0].i, open[0].ask.key)]);
   } catch (err) {
     setStatus("Not saved", "error");
