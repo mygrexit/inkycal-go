@@ -175,7 +175,10 @@ func (a *Agenda) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 			cv.Write(x0+xTime, r.y, timeWidth, lh, timefmt.Format(r.start, a.s.TimeFormat, lang), render.TextOpts{Align: render.AlignRight})
 		}
 		cv.Write(x0+xEvent, r.y, bulletWidth, lh, bullet, left)
-		cv.Write(x0+xEvent+bulletWidth, r.y, titleWidth, r.h, r.text, left)
+		// Line by line: Write spaces the lines of one text wider than the lh the row reserves.
+		for i, line := range cv.Wrap(r.text, titleWidth) {
+			cv.Write(x0+xEvent+bulletWidth, r.y+i*lh, titleWidth, lh, line, left)
+		}
 	}
 	return cv, nil
 }

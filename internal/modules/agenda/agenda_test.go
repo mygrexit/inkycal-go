@@ -1,10 +1,12 @@
 package agenda
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +129,45 @@ func TestGenerate(t *testing.T) {
 	}
 	if env.Stale {
 		t.Error("fresh data reported as stale")
+	}
+}
+
+// drawAgenda draws a one-column agenda on 10 October 2026, 8:00. Each event is an iCalendar
+// start in October and a title: "10T093000 Zahnarzt".
+func drawAgenda(t *testing.T, w, h, fontSize int, events ...string) *render.Canvas {
+	t.Helper()
+	cal := "BEGIN:VCALENDAR\n"
+	for _, e := range events {
+		start, title, _ := strings.Cut(e, " ")
+		cal += "BEGIN:VEVENT\nDTSTART:202610" + start + "\nSUMMARY:" + title + "\nEND:VEVENT\n"
+	}
+	file := filepath.Join(t.TempDir(), "events.ics")
+	testkit.WriteFile(t, file, cal+"END:VCALENDAR\n")
+	loc := testkit.Berlin(t)
+	c := config.Common{Size: [2]int{w, h}, FontSize: config.FlexInt(fontSize), Language: "en"}
+	m, err := Def.New(c, json.RawMessage(`{"ical_files":"`+file+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cv, err := m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 10, 8, 0, 0, 0, loc), Loc: loc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cv
+}
+
+// samePicture reports whether two agendas put the same ink on the panel.
+func samePicture(a, b *render.Canvas) bool {
+	return bytes.Equal(a.Black.Pix, b.Black.Pix) && bytes.Equal(a.Colour.Pix, b.Colour.Pix)
+}
+
+func TestWrappedTitleIsDrawnToItsLastLine(t *testing.T) {
+	for _, size := range []int{12, 14, 16, 20, 24} {
+		draw := func(last string) *render.Canvas {
+			return drawAgenda(t, size*13, size*10, size, "10T190000 Elternabend Schulkonzert "+last)
+		}
+		if samePicture(draw("Weber"), draw("Zimmer")) {
+			t.Errorf("%d px: the third line of a title is missing", size)
+		}
 	}
 }
