@@ -843,7 +843,7 @@ function styleEditor(owner, key, title, parent) {
   // colour presets as little tiles in the panel's inks
   const presets = document.createElement("div");
   presets.className = "presets";
-  const current = matchPreset(eff.colors);
+  const current = matchPreset(eff.colors, panelInks());
   for (const p of presetsFor(panelInks())) {
     const b = button("Aa", () => set(st => ({ ...st, colors: { ...p.colors } })), "preset");
     b.title = p.label;
