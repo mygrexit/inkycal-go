@@ -231,6 +231,23 @@ END:VCALENDAR
 	}
 }
 
+// Slightly wrong dates, as some programs write them, must not lose the event.
+func TestParseSloppyDates(t *testing.T) {
+	loc := testkit.Berlin(t)
+	for start, want := range map[string]string{
+		"DTSTART;VALUE=DATE:20261012T000000":          "12 Oct – 13 Oct x",
+		"DTSTART;VALUE=DATE:20261012T000000Z":         "12 Oct – 13 Oct x",
+		"DTSTART:20261012T0930":                       "12 Oct 09:30 – 12 Oct 09:30 x",
+		"DTSTART:20261012T0930Z":                      "12 Oct 11:30 – 12 Oct 11:30 x",
+		"DTSTART;TZID=America/New_York:20261012T0930": "12 Oct 15:30 – 12 Oct 15:30 x",
+	} {
+		got := listed(t, "BEGIN:VEVENT\n"+start+"\nSUMMARY:x\nEND:VEVENT\n", time.Date(2026, 10, 12, 0, 0, 0, 0, loc), 1)
+		if got != want {
+			t.Errorf("%s: got %q, want %q", start, got, want)
+		}
+	}
+}
+
 // Some programs put their own name before the zone's; that name can have three parts.
 func TestMapTZIDWithPrefix(t *testing.T) {
 	for id, want := range map[string]string{

@@ -122,18 +122,23 @@ var textUnescape = strings.NewReplacer(`\n`, " ", `\N`, " ", `\,`, ",", `\;`, ";
 func parseTime(v string, params map[string]string, loc *time.Location) (t time.Time, date bool, err error) {
 	v = strings.TrimSpace(v)
 	if params["VALUE"] == "DATE" || len(v) == 8 {
+		v, _, _ = strings.Cut(v, "T")                              // some programs add a time
 		t, err = time.ParseInLocation("20060102 15", v+" 12", loc) // noon, as midnight can be missing
 		return timefmt.Day(t, 0), true, err
 	}
+	layout := "20060102T150405"
+	if len(strings.TrimSuffix(v, "Z")) == len("20060102T1504") { // some leave out the seconds
+		layout = "20060102T1504"
+	}
 	if strings.HasSuffix(v, "Z") {
-		t, err = time.Parse("20060102T150405Z", v)
+		t, err = time.Parse(layout+"Z", v)
 		return t, false, err
 	}
 	in := loc
 	if tz, ok := params["TZID"]; ok {
 		in = mapTZID(tz)
 	}
-	t, err = time.ParseInLocation("20060102T150405", v, in)
+	t, err = time.ParseInLocation(layout, v, in)
 	return t, false, err
 }
 
