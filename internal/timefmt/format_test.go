@@ -26,6 +26,36 @@ func TestFormat(t *testing.T) {
 	}
 }
 
+// The rest of Arrow's tokens, which date_format in upstream settings may use; the wanted
+// texts are what arrow 1.x prints.
+func TestFormatDayAndZoneTokens(t *testing.T) {
+	kolkata, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(month time.Month, day int) time.Time { return time.Date(2026, month, day, 14, 7, 0, 0, kolkata) }
+	for _, c := range []struct {
+		t                  time.Time
+		layout, lang, want string
+	}{
+		{at(3, 1), "ddd, MMM Do", "en", "Sun, Mar 1st"},
+		{at(3, 2), "Do", "en", "2nd"}, {at(3, 3), "Do", "en", "3rd"}, {at(3, 4), "Do", "en", "4th"},
+		{at(3, 11), "Do", "en", "11th"}, {at(3, 12), "Do", "en", "12th"}, {at(3, 13), "Do", "en", "13th"},
+		{at(3, 21), "Do", "en", "21st"}, {at(3, 22), "Do", "en", "22nd"}, {at(3, 30), "Do", "en", "30th"},
+		{at(3, 5), "dddd, Do MMMM", "de", "Donnerstag, 5. März"},
+		{at(3, 5), "DDDD DDD", "en", "064 64"},
+		{at(3, 5), "W", "en", "2026-W10-4"},
+		{at(12, 31), "W", "en", "2026-W53-4"},
+		{at(3, 5), "HH:mm ZZ", "en", "14:07 +05:30"},
+		{at(3, 5), "HH:mmZ", "en", "14:07+0530"},
+		{at(3, 5), "ZZZ", "en", "IST"},
+	} {
+		if got := Format(c.t, c.layout, c.lang); got != c.want {
+			t.Errorf("Format(%s, %q, %q) = %q, want %q", c.t.Format(time.DateOnly), c.layout, c.lang, got, c.want)
+		}
+	}
+}
+
 func TestFormatMidnightAndNoon12h(t *testing.T) {
 	if got := Format(time.Date(2026, 1, 1, 0, 5, 0, 0, time.UTC), "h:mm a", "en"); got != "12:05 am" {
 		t.Errorf("midnight: %q", got)
