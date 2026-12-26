@@ -79,7 +79,7 @@ func (b *fakeBus12) has(op string) bool {
 
 func TestEPD12in48InitSequence(t *testing.T) {
 	bus := &fakeBus12{temp: 0x17}
-	e := NewEPD12in48bV2(bus, noSleep)
+	e := NewEPD12in48V2(bus, noSleep)
 	if err := e.Show(testFrame12()); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func region(plane []byte, y0, y1, x0, x1 int) []byte {
 func TestEPD12in48SplitsFrameIntoFourParts(t *testing.T) {
 	bus := &fakeBus12{}
 	f := testFrame12()
-	if err := NewEPD12in48bV2(bus, noSleep).Show(f); err != nil {
+	if err := NewEPD12in48V2(bus, noSleep).Show(f); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -148,7 +148,7 @@ func TestEPD12in48SplitsFrameIntoFourParts(t *testing.T) {
 
 func TestEPD12in48RejectsWrongFrameSize(t *testing.T) {
 	bus := &fakeBus12{}
-	err := NewEPD12in48bV2(bus, noSleep).Show(render.Frame{W: 800, H: 480})
+	err := NewEPD12in48V2(bus, noSleep).Show(render.Frame{W: 800, H: 480})
 	if err == nil || len(bus.ops) != 0 {
 		t.Fatalf("err=%v ops=%v", err, bus.ops)
 	}
@@ -156,7 +156,7 @@ func TestEPD12in48RejectsWrongFrameSize(t *testing.T) {
 
 func TestEPD12in48BusyTimeoutClosesBus(t *testing.T) {
 	bus := &fakeBus12{alwaysBusy: true}
-	e := NewEPD12in48bV2(bus, noSleep)
+	e := NewEPD12in48V2(bus, noSleep)
 	if err := e.Show(testFrame12()); err == nil {
 		t.Fatal("expected busy timeout")
 	}
@@ -167,7 +167,7 @@ func TestEPD12in48BusyTimeoutClosesBus(t *testing.T) {
 
 func TestEPD12in48ClearEndsWhite(t *testing.T) {
 	bus := &fakeBus12{}
-	if err := NewEPD12in48bV2(bus, noSleep).Clear(1); err != nil {
+	if err := NewEPD12in48V2(bus, noSleep).Clear(1); err != nil {
 		t.Fatal(err)
 	}
 	black, red := bus.data["M1:10"], bus.data["M1:13"]
@@ -183,7 +183,7 @@ func TestEPD12in48ClearEndsWhite(t *testing.T) {
 
 func TestEPD12in48ClosesBusWhenDeepSleepFails(t *testing.T) {
 	bus := &fakeBus12{failCmd: 0x07}
-	if err := NewEPD12in48bV2(bus, noSleep).Show(testFrame12()); err == nil {
+	if err := NewEPD12in48V2(bus, noSleep).Show(testFrame12()); err == nil {
 		t.Fatal("deep-sleep failure not reported")
 	}
 	if bus.closed != 1 {
@@ -194,7 +194,7 @@ func TestEPD12in48ClosesBusWhenDeepSleepFails(t *testing.T) {
 func TestEPD12in48RejectsImplausibleTemperature(t *testing.T) {
 	for raw, want := range map[byte]byte{0x7F: 0x14, 0x37: 0x14, 0x17: 0x17, 0x00: 0x14} {
 		bus := &fakeBus12{temp: raw}
-		if err := NewEPD12in48bV2(bus, noSleep).Show(testFrame12()); err != nil {
+		if err := NewEPD12in48V2(bus, noSleep).Show(testFrame12()); err != nil {
 			t.Fatal(err)
 		}
 		if got := bus.data["ALL:E5"]; len(got) != 1 || got[0] != want {
@@ -206,11 +206,11 @@ func TestEPD12in48RejectsImplausibleTemperature(t *testing.T) {
 // Prepare + Show must send exactly what Show alone sends, just split in time.
 func TestEPD12in48PrepareThenShowMatchesShow(t *testing.T) {
 	plain := &fakeBus12{temp: 0x17}
-	if err := NewEPD12in48bV2(plain, noSleep).Show(testFrame12()); err != nil {
+	if err := NewEPD12in48V2(plain, noSleep).Show(testFrame12()); err != nil {
 		t.Fatal(err)
 	}
 	split := &fakeBus12{temp: 0x17}
-	e := NewEPD12in48bV2(split, noSleep)
+	e := NewEPD12in48V2(split, noSleep)
 	if err := e.Prepare(); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestEPD12in48PrepareThenShowMatchesShow(t *testing.T) {
 // A prepared panel that shows nothing goes back to deep sleep; an unprepared one is left alone.
 func TestEPD12in48ReleaseSleepsPreparedPanel(t *testing.T) {
 	bus := &fakeBus12{temp: 0x17}
-	e := NewEPD12in48bV2(bus, noSleep)
+	e := NewEPD12in48V2(bus, noSleep)
 	if err := e.Release(); err != nil || len(bus.ops) != 0 {
 		t.Fatalf("release without prepare: err %v, ops %v", err, bus.ops)
 	}

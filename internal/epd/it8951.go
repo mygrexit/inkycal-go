@@ -173,14 +173,8 @@ func (e *IT8951) init() (itDevInfo, error) {
 	if err := e.bus.Open(); err != nil {
 		return d, err
 	}
-	for _, s := range []struct {
-		high bool
-		wait time.Duration
-	}{{true, 200 * time.Millisecond}, {false, 10 * time.Millisecond}, {true, 200 * time.Millisecond}} {
-		if err := e.bus.SetReset(s.high); err != nil {
-			return d, err
-		}
-		e.sleep(s.wait)
+	if err := reset(e.bus, e.sleep, 200*time.Millisecond, 10*time.Millisecond); err != nil {
+		return d, err
 	}
 	if err := e.cmd(itSysRun); err != nil {
 		return d, err

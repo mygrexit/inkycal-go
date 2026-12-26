@@ -104,7 +104,7 @@ func (d blackOnly12) Show(f render.Frame) error {
 func TestEPD12in48V1MatchesUpstreamTraces(t *testing.T) {
 	for model, newDriver := range map[string]func(Bus12) Display{
 		"epd_12_in_48":        func(b Bus12) Display { return blackOnly12{NewEPD12in48(b, noSleep)} },
-		"epd_12_in_48_colour": func(b Bus12) Display { return NewEPD12in48b(b, noSleep) },
+		"epd_12_in_48_colour": func(b Bus12) Display { return NewEPD12in48Colour(b, noSleep) },
 	} {
 		t.Run(model, func(t *testing.T) {
 			bus := &traceBus12{}
@@ -121,7 +121,7 @@ func TestEPD12in48V1MatchesUpstreamTraces(t *testing.T) {
 // before its loop, which the V2 port leaves out (harmless: a status read).
 func TestEPD12in48bV2MatchesUpstreamTrace(t *testing.T) {
 	bus := &traceBus12{}
-	got, want := runTrace12(t, "epd_12_in_48_colour_V2", NewEPD12in48bV2(bus, noSleep), bus)
+	got, want := runTrace12(t, "epd_12_in_48_colour_V2", NewEPD12in48V2(bus, noSleep), bus)
 	const m2 = "cmd M2 71\n"
 	adjusted := strings.Replace(want, m2+m2+m2, m2+m2, 1)
 	if adjusted == want {
@@ -133,7 +133,7 @@ func TestEPD12in48bV2MatchesUpstreamTrace(t *testing.T) {
 }
 
 func TestEPD12in48V1RejectsWrongFrame(t *testing.T) {
-	for _, d := range []Display{NewEPD12in48(&fakeBus12{}, noSleep), NewEPD12in48b(&fakeBus12{}, noSleep)} {
+	for _, d := range []Display{NewEPD12in48(&fakeBus12{}, noSleep), NewEPD12in48Colour(&fakeBus12{}, noSleep)} {
 		if err := d.Show(render.Frame{W: w12, H: h12}); err == nil {
 			t.Fatal("expected error for a frame without planes")
 		}
@@ -159,11 +159,10 @@ func TestEPD12in48V1MergesRedIntoBlack(t *testing.T) {
 }
 
 func TestEPD12in48V1BusyTimeoutClosesBus(t *testing.T) {
-	for _, colour := range []bool{false, true} {
+	for _, newDriver := range []func(Bus12, func(time.Duration)) Display{NewEPD12in48, NewEPD12in48Colour} {
 		bus := &fakeBus12{alwaysBusy: true}
-		d := NewEPD12in48(bus, noSleep)
-		d.colour = colour
-		d.BusyTimeout = 50 * time.Millisecond
+		d := newDriver(bus, noSleep)
+		d.(*panel12).BusyTimeout = 50 * time.Millisecond
 		n := stride12 * h12
 		if err := d.Show(render.Frame{W: w12, H: h12, Black: make([]byte, n), Red: make([]byte, n)}); err == nil {
 			t.Fatal("expected busy timeout")
@@ -175,19 +174,20 @@ func TestEPD12in48V1BusyTimeoutClosesBus(t *testing.T) {
 }
 
 func TestEPD12in48V1ClearCycles(t *testing.T) {
-	for colour, want := range map[bool]int{false: 4, true: 6} {
+	for _, tc := range []struct {
+		newDriver func(Bus12, func(time.Duration)) Display
+		want      int
+	}{{NewEPD12in48, 4}, {NewEPD12in48Colour, 6}} {
 		bus := &fakeBus12{}
-		d := NewEPD12in48(bus, noSleep)
-		d.colour = colour
-		if err := d.Clear(2); err != nil {
+		if err := tc.newDriver(bus, noSleep).Clear(2); err != nil {
 			t.Fatal(err)
 		}
 		ops := strings.Join(bus.ops, " ")
-		if n := strings.Count(ops, "ALL:C12"); n != want {
-			t.Errorf("colour=%v: expected %d refreshes for 2 cycles, got %d", colour, want, n)
+		if n := strings.Count(ops, "ALL:C12"); n != tc.want {
+			t.Errorf("expected %d refreshes for 2 cycles, got %d", tc.want, n)
 		}
 		if !strings.HasSuffix(ops, "ALL:C07 ALL:D A5 close") {
-			t.Errorf("colour=%v: clear must end in deep sleep", colour)
+			t.Error("clear must end in deep sleep")
 		}
 	}
 }

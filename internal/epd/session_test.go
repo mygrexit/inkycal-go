@@ -32,8 +32,8 @@ func TestDriverSessions(t *testing.T) {
 	}
 	for model, newDriver := range map[string]func(Bus12, *pauses) Display{
 		"epd_12_in_48":           func(b Bus12, p *pauses) Display { return NewEPD12in48(b, p.sleep) },
-		"epd_12_in_48_colour":    func(b Bus12, p *pauses) Display { return NewEPD12in48b(b, p.sleep) },
-		"epd_12_in_48_colour_V2": func(b Bus12, p *pauses) Display { return NewEPD12in48bV2(b, p.sleep) },
+		"epd_12_in_48_colour":    func(b Bus12, p *pauses) Display { return NewEPD12in48Colour(b, p.sleep) },
+		"epd_12_in_48_colour_V2": func(b Bus12, p *pauses) Display { return NewEPD12in48V2(b, p.sleep) },
 	} {
 		drivers[model] = func(p *pauses) session {
 			bus := &traceBus12{pauses: p}

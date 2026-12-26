@@ -15,5 +15,5 @@ func init() {
 		}
 	}
 	openers["epd_12_in_48"] = open12(func(b Bus12, s func(time.Duration)) Display { return NewEPD12in48(b, s) })
-	openers["epd_12_in_48_colour"] = open12(func(b Bus12, s func(time.Duration)) Display { return NewEPD12in48b(b, s) })
+	openers["epd_12_in_48_colour"] = open12(func(b Bus12, s func(time.Duration)) Display { return NewEPD12in48Colour(b, s) })
 }

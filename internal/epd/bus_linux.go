@@ -160,7 +160,7 @@ func Open(model string) (Display, error) {
 		if err != nil {
 			return nil, err
 		}
-		return NewEPD12in48bV2(bus, time.Sleep), nil
+		return NewEPD12in48V2(bus, time.Sleep), nil
 	}
 	return nil, fmt.Errorf("display model %q not supported", model)
 }

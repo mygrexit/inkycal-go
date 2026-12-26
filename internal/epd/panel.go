@@ -110,14 +110,8 @@ func (e *panel) init() error {
 	if err := e.bus.Open(); err != nil {
 		return err
 	}
-	for _, step := range []struct {
-		high bool
-		wait time.Duration
-	}{{true, e.resetHigh}, {false, e.resetLow}, {true, e.resetHigh}} {
-		if err := e.bus.SetReset(step.high); err != nil {
-			return err
-		}
-		e.sleep(step.wait)
+	if err := reset(e.bus, e.sleep, e.resetHigh, e.resetLow); err != nil {
+		return err
 	}
 	return e.initSeq()
 }
@@ -168,7 +162,21 @@ func (e *panel) Clear(cycles int) error {
 	return e.run(calibrate(e.w/8*e.h, e.colour, cycles, e.refresh))
 }
 
-// --- helpers shared with the four-controller 12.48" V1 driver ---
+// --- helpers shared with the 12.48" and the IT8951 drivers ---
+
+// reset pulses RST: high, low, high, with the pauses of upstream's reset().
+func reset(bus interface{ SetReset(high bool) error }, sleep func(time.Duration), high, low time.Duration) error {
+	for _, step := range []struct {
+		high bool
+		wait time.Duration
+	}{{true, high}, {false, low}, {true, high}} {
+		if err := bus.SetReset(step.high); err != nil {
+			return err
+		}
+		sleep(step.wait)
+	}
+	return nil
+}
 
 // checkFrame rejects frames that do not match a w x h panel (both planes required).
 func checkFrame(f render.Frame, w, h int) error {
@@ -226,6 +234,16 @@ func inverted(p []byte) []byte {
 	out := make([]byte, len(p))
 	for i, b := range p {
 		out[i] = ^b
+	}
+	return out
+}
+
+// mergedBlack is the black plane a black/white panel shows: red pixels count as
+// black, like upstream main.py's _merge_bands for models without colour.
+func mergedBlack(f render.Frame) []byte {
+	out := make([]byte, len(f.Black))
+	for i := range out {
+		out[i] = f.Black[i] &^ f.Red[i]
 	}
 	return out
 }
