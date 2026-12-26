@@ -167,9 +167,9 @@ func TestExtraDatesAsPeriods(t *testing.T) {
 }
 
 func TestParseDuration(t *testing.T) {
-	for in, want := range map[string]time.Duration{
-		"PT1H30M": 90 * time.Minute, "P1D": 24 * time.Hour, "P1W": 7 * 24 * time.Hour,
-		"-PT15M": -15 * time.Minute, "P1DT2H": 26 * time.Hour,
+	for in, want := range map[string]duration{
+		"PT1H30M": {0, 90 * time.Minute}, "P1D": {1, 0}, "P1W": {7, 0},
+		"-PT15M": {0, -15 * time.Minute}, "P1DT2H": {1, 2 * time.Hour}, "-P1DT2H": {-1, -2 * time.Hour},
 	} {
 		if got, err := parseDuration(in); err != nil || got != want {
 			t.Errorf("%s → %v %v", in, got, err)
@@ -177,6 +177,21 @@ func TestParseDuration(t *testing.T) {
 	}
 	if _, err := parseDuration("1H"); err == nil {
 		t.Error("garbage accepted")
+	}
+}
+
+// P1D ends at the same time on the next day, also when the clocks change; PT24H does not.
+func TestDurationInDaysAcrossDST(t *testing.T) {
+	loc := testkit.Berlin(t)
+	for dur, want := range map[string]string{
+		"P1D":    "28 Mar 10:00 – 29 Mar 10:00 Dienst",
+		"P1DT2H": "28 Mar 10:00 – 29 Mar 12:00 Dienst",
+		"PT24H":  "28 Mar 10:00 – 29 Mar 11:00 Dienst",
+	} {
+		events := "BEGIN:VEVENT\nDTSTART;TZID=Europe/Berlin:20260328T100000\nDURATION:" + dur + "\nSUMMARY:Dienst\nEND:VEVENT\n"
+		if got := listed(t, events, time.Date(2026, 3, 28, 0, 0, 0, 0, loc), 1); got != want {
+			t.Errorf("%s: got %q, want %q", dur, got, want)
+		}
 	}
 }
 

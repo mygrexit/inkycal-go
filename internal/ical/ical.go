@@ -137,18 +137,24 @@ func parseTime(v string, params map[string]string, loc *time.Location) (t time.T
 	return t, false, err
 }
 
+// duration has its days apart: they end at the same time of day, also across DST.
+type duration struct {
+	days int
+	rest time.Duration
+}
+
 // parseDuration reads an RFC 5545 duration such as P1D, PT1H30M, P2W or -PT15M.
-func parseDuration(v string) (time.Duration, error) {
+func parseDuration(v string) (duration, error) {
 	v = strings.TrimSpace(v)
-	sign := time.Duration(1)
+	sign := 1
 	if strings.HasPrefix(v, "-") {
 		sign, v = -1, v[1:]
 	}
 	v = strings.TrimPrefix(v, "+")
 	if !strings.HasPrefix(v, "P") {
-		return 0, fmt.Errorf("duration %q", v)
+		return duration{}, fmt.Errorf("duration %q", v)
 	}
-	var d time.Duration
+	var d duration
 	inTime := false
 	num := ""
 	for _, r := range v[1:] {
@@ -159,21 +165,20 @@ func parseDuration(v string) (time.Duration, error) {
 			num += string(r)
 		default:
 			n, err := strconv.Atoi(num)
-			if err != nil {
-				return 0, fmt.Errorf("duration %q", v)
+			days := map[rune]int{'W': 7, 'D': 1}[r]
+			unit := map[rune]time.Duration{'H': time.Hour, 'M': time.Minute, 'S': time.Second}[r]
+			switch {
+			case err == nil && !inTime && days > 0:
+				d.days += sign * n * days
+			case err == nil && inTime && unit > 0:
+				d.rest += time.Duration(sign*n) * unit
+			default:
+				return duration{}, fmt.Errorf("duration %q", v)
 			}
-			unit := map[rune]time.Duration{'W': 7 * 24 * time.Hour, 'D': 24 * time.Hour}[r]
-			if inTime {
-				unit = map[rune]time.Duration{'H': time.Hour, 'M': time.Minute, 'S': time.Second}[r]
-			}
-			if unit == 0 {
-				return 0, fmt.Errorf("duration %q", v)
-			}
-			d += time.Duration(n) * unit
 			num = ""
 		}
 	}
-	return sign * d, nil
+	return d, nil
 }
 
 // vevent is one parsed VEVENT before expansion.
@@ -182,7 +187,7 @@ type vevent struct {
 	start, end   time.Time
 	allDay       bool
 	hasEnd       bool
-	dur          time.Duration
+	dur          duration
 	rrule        string
 	rdates       []time.Time
 	exdates      []time.Time
@@ -273,8 +278,8 @@ func (e *vevent) length() time.Duration {
 	switch {
 	case e.hasEnd:
 		return e.end.Sub(e.start)
-	case e.dur != 0:
-		return e.dur
+	case e.dur != duration{}:
+		return time.Duration(e.dur.days)*24*time.Hour + e.dur.rest
 	case e.allDay:
 		return 24 * time.Hour
 	}
@@ -295,7 +300,10 @@ func (e *vevent) endFor(s time.Time) time.Time {
 		days := int((e.length() + 12*time.Hour) / (24 * time.Hour))
 		return timefmt.Day(s, max(days, 1))
 	}
-	return s.Add(e.length())
+	if e.hasEnd {
+		return s.Add(e.length())
+	}
+	return s.AddDate(0, 0, e.dur.days).Add(e.dur.rest)
 }
 
 // occurrences lists the starts of e in [from-length, to), honouring RRULE, RDATE and EXDATE.
