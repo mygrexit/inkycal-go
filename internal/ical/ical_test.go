@@ -224,3 +224,57 @@ func TestLoadKeepsWorkingCalendarsWhenOneFails(t *testing.T) {
 		}
 	}
 }
+
+// listed parses a calendar of these events and says what it shows from day on: one
+// line per event, all-day ones without a time.
+func listed(t *testing.T, events string, day time.Time, days int) string {
+	t.Helper()
+	ics := "BEGIN:VCALENDAR\n" + events + "END:VCALENDAR\n"
+	ev, err := Parse(strings.NewReader(ics), day, day.AddDate(0, 0, days), day.Location())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range ev {
+		layout := "2 Jan 15:04"
+		if e.AllDay {
+			layout = "2 Jan"
+		}
+		out = append(out, e.Start.Format(layout)+" – "+e.End.Format(layout)+" "+e.Title)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestParseLeavesOutCancelledEvents(t *testing.T) {
+	const events = `BEGIN:VEVENT
+UID:single
+DTSTART;TZID=Europe/Berlin:20261012T093000
+DTEND;TZID=Europe/Berlin:20261012T100000
+STATUS:CANCELLED
+SUMMARY:Zahnarzt
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly
+DTSTART;TZID=Europe/Berlin:20261005T180000
+DTEND;TZID=Europe/Berlin:20261005T190000
+RRULE:FREQ=WEEKLY
+STATUS:CONFIRMED
+SUMMARY:Training
+END:VEVENT
+BEGIN:VEVENT
+UID:weekly
+RECURRENCE-ID;TZID=Europe/Berlin:20261012T180000
+DTSTART;TZID=Europe/Berlin:20261012T180000
+DTEND;TZID=Europe/Berlin:20261012T190000
+STATUS:cancelled
+SUMMARY:Training
+END:VEVENT
+`
+	monday := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	if got := listed(t, events, monday, 1); got != "" {
+		t.Errorf("on the day of the cancelled events:\n%s", got)
+	}
+	if got, want := listed(t, events, monday, 8), "19 Oct 18:00 – 19 Oct 19:00 Training"; got != want {
+		t.Errorf("the series goes on: got %q, want %q", got, want)
+	}
+}

@@ -201,6 +201,7 @@ type vevent struct {
 	rdates       []time.Time
 	exdates      []time.Time
 	recurrenceID time.Time
+	cancelled    bool
 }
 
 func parseEvents(r io.Reader, loc *time.Location) ([]*vevent, error) {
@@ -275,6 +276,8 @@ func parseEvents(r io.Reader, loc *time.Location) ([]*vevent, error) {
 			if t, _, err := parseTime(p.value, p.params, loc); err == nil {
 				cur.recurrenceID = t
 			}
+		case "STATUS":
+			cur.cancelled = strings.EqualFold(strings.TrimSpace(p.value), "CANCELLED")
 		}
 	}
 	return out, nil
@@ -363,6 +366,9 @@ func Parse(r io.Reader, from, to time.Time, loc *time.Location) ([]Event, error)
 		}
 	}
 	for _, e := range vevents {
+		if e.cancelled { // as an override it has removed its occurrence from the series above
+			continue
+		}
 		if !e.recurrenceID.IsZero() {
 			add(e, e.start) // the moved/changed occurrence itself
 			continue
