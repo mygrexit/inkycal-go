@@ -223,3 +223,13 @@ func TestUnfoldLongProperty(t *testing.T) {
 		}
 	}
 }
+
+// Apple dates the birthday of a contact without a year of birth to 1604; rrule-go ends a
+// rule without UNTIL 292 years after its start.
+func TestBirthdayWithoutYear(t *testing.T) {
+	const events = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:16041012\nDTEND;VALUE=DATE:16041013\nRRULE:FREQ=YEARLY\nSUMMARY:Geburtstag\nEND:VEVENT\n"
+	day := time.Date(2026, 10, 12, 0, 0, 0, 0, testkit.Berlin(t))
+	if got, want := listed(t, events, day, 1), "12 Oct – 13 Oct Geburtstag"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

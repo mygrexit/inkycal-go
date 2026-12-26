@@ -314,6 +314,9 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 			return nil, err
 		}
 		opt.Dtstart = e.start
+		if opt.Until.IsZero() {
+			opt.Until = to // rrule-go's own end is 292 years after DTSTART: too early for birthdays in 1604
+		}
 		r, err := rrule.NewRRule(*opt)
 		if err != nil {
 			return nil, err
