@@ -30,7 +30,7 @@ func TestOWMURL(t *testing.T) {
 	if !strings.HasSuffix(u.Path, "/weather") {
 		t.Errorf("path = %q", u.Path)
 	}
-	src, err := Settings{APIKey: "key", Location: " Berlin, DE "}.Source("en", Want{})
+	src, err := Settings{APIKey: " key\n", Location: " Berlin, DE "}.Source("en", Want{}) // as pasted
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestOWMURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u2.Query().Get("q") != "Berlin, DE" || u2.Query().Has("id") {
+	if u2.Query().Get("q") != "Berlin, DE" || u2.Query().Has("id") || u2.Query().Get("appid") != "key" {
 		t.Errorf("name location: query = %v", u2.Query())
 	}
 	// without a place: by coordinates (upstream Fullweather)

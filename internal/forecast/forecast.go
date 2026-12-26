@@ -92,7 +92,7 @@ func (s Settings) Source(lang string, w Want) (Source, error) {
 		if key == "" {
 			return Source{}, modules.Missing("api_key")
 		}
-		o := owm{apiKey: s.APIKey, place: place, lang: lang, oneCall: w.OneCall}
+		o := owm{apiKey: key, place: place, lang: lang, oneCall: w.OneCall}
 		if place == "" {
 			var err error
 			if o.lat, o.lon, err = s.coords(w.ByCoords); err != nil {
