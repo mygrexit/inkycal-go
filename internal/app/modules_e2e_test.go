@@ -1,9 +1,7 @@
 package app
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"inkycal/internal/config"
 	"inkycal/internal/epd"
 	"inkycal/internal/fetch"
 	"inkycal/internal/fetch/fetchtest"
@@ -84,7 +81,7 @@ func TestRunCycleAllModules(t *testing.T) {
 			mu.Lock()
 			hits[path]++
 			mu.Unlock()
-			io.WriteString(w, body)
+			testkit.Reply(w, body)
 		})
 	}
 	handle("/data/2.5/weather", fmt.Sprintf(
@@ -105,21 +102,13 @@ func TestRunCycleAllModules(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	settingsPath := filepath.Join(dir, "settings.json")
-	if err := os.WriteFile(settingsPath, []byte(strings.ReplaceAll(p2Settings, "{{BASE}}", srv.URL)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := config.Load(settingsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	fc := fetch.New(filepath.Join(dir, "http"))
 	fc.HTTP = &http.Client{Transport: fetchtest.Rewrite{Target: target}, Timeout: 10 * time.Second}
 	preview := filepath.Join(dir, "preview.png")
 	sys := &p2System{}
 
-	res, err := RunCycle(context.Background(), &Options{
-		Settings: settings,
+	res, err := RunCycle(t.Context(), &Options{
+		Settings: loadSettings(t, strings.ReplaceAll(p2Settings, "{{BASE}}", srv.URL)),
 		StateDir: dir,
 		Display:  epd.NewPNG(preview, 800, 480),
 		System:   sys,

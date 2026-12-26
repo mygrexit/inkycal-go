@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"inkycal/internal/config"
 	"inkycal/internal/epd"
 	"inkycal/internal/fetch"
 	"inkycal/internal/render"
@@ -57,15 +56,8 @@ func TestPages(t *testing.T) {
 	// offline runs a page that needs no network.
 	offline := func(settings string) func(*frameDisplay) *Options {
 		return func(d *frameDisplay) *Options {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "settings.json")
-			testkit.WriteFile(t, path, settings)
-			s, err := config.Load(path)
-			if err != nil {
-				t.Fatal(err)
-			}
 			d.w, d.h = 800, 480
-			return &Options{Settings: s, StateDir: dir, Display: d, PiSugar: &fakePiSugar{}, System: &p2System{},
+			return &Options{Settings: loadSettings(t, settings), StateDir: t.TempDir(), Display: d, PiSugar: &fakePiSugar{}, System: &p2System{},
 				Fetch: fetch.New(""), Loc: loc, Now: func() time.Time { return morning }, Registry: Registry}
 		}
 	}

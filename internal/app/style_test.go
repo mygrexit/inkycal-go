@@ -113,7 +113,7 @@ func TestPageFontAndModuleOptOut(t *testing.T) {
 
 func same(a, b *render.Canvas, y0, y1 int) bool {
 	for y := y0; y < y1; y++ {
-		for x := 0; x < a.W; x++ {
+		for x := range a.W {
 			ab, ac := a.InkAt(x, y)
 			bb, bc := b.InkAt(x, y)
 			if ab != bb || ac != bc {
