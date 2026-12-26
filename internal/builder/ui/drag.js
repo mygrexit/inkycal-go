@@ -14,23 +14,28 @@ const SLOP = 5; // pixels a press may wander and still be a click
 // or cancel(); click() when it never did.
 function press(e, on) {
   const el = e.currentTarget;
-  let dragging = false;
+  let dragging = false, last = e;
+  el.setPointerCapture(e.pointerId); // a fast pointer leaves the element with its first move
   const stop = new AbortController();
   const opts = { signal: stop.signal };
   const finish = () => {
     stop.abort();
-    document.body.classList.remove("dragging", "new-tile");
+    clearInterval(scrolling);
+    document.body.classList.remove("dragging", "removable");
   };
   const cancel = () => {
     finish();
     if (dragging) on.cancel();
   };
+  // at the edge of a page larger than the window it scrolls on
+  const scrolling = setInterval(() => dragging && scrollTowards(last) && on.move(last), 16);
   el.addEventListener("pointermove", ev => {
     if (ev.pointerId !== e.pointerId) return;
+    if (!ev.buttons) return cancel(); // the release went unseen
+    last = ev;
     if (!dragging) {
       if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < SLOP) return;
       dragging = true;
-      el.setPointerCapture(e.pointerId);
       document.body.classList.add("dragging");
       $("#toast").hidden = true; // the bin is there
       on.start(ev);
@@ -162,6 +167,7 @@ export function liftTile(e, i, el) {
       if (narrow()) document.body.dataset.sheet = "inspector";
     },
     start() {
+      document.body.classList.add("removable");
       const box = el.getBoundingClientRect();
       const canvas = h("canvas");
       moving = plan(i);
@@ -179,7 +185,6 @@ export function liftTile(e, i, el) {
     },
     end(ev) {
       if (overBin(ev)) {
-        const title = titleOf(modules()[i]);
         moving.back();
         settle(null);
         remove(i);
@@ -200,7 +205,8 @@ export function liftTile(e, i, el) {
 
 function pullEdge(e, i, edge) {
   let moving;
-  const min = spansFor(modules()[i]);
+  const min = spansFor(modules()[i]), stage = $("#stage");
+  const x0 = e.clientX + stage.scrollLeft, y0 = e.clientY + stage.scrollTop;
   press(e, {
     start() {
       moving = plan(i);
@@ -208,8 +214,8 @@ function pullEdge(e, i, edge) {
     },
     move(ev) {
       const p = page(), g = grid();
-      const dc = Math.round((ev.clientX - e.clientX) / ((p.pageW / g.columns) * view.scale));
-      const dr = Math.round((ev.clientY - e.clientY) / ((p.areaH / g.rows) * view.scale));
+      const dc = Math.round((ev.clientX + stage.scrollLeft - x0) / ((p.pageW / g.columns) * view.scale));
+      const dr = Math.round((ev.clientY + stage.scrollTop - y0) / ((p.areaH / g.rows) * view.scale));
       moving.aim(resizeCell(moving.from, edge, dc, dr, min, g), { pinned: true, keep: true });
     },
     end: () => commit(),
@@ -227,7 +233,6 @@ export function liftNew(e, name, canvas, card, click) {
   press(e, {
     click,
     start() {
-      document.body.classList.add("new-tile"); // nothing to remove yet
       entry = makeTile(name);
       wish = wishFor(entry);
       moving = plan(modules().length, entry);

@@ -217,7 +217,7 @@ body.pixels #paper { visibility: hidden; }
 .arranging .print { display: block; }
 .print.sample { width: 100% !important; }
 .tile::after { content: ""; position: absolute; inset: 0; border-radius: 3px; pointer-events: none; transition: box-shadow .15s; }
-.tile:hover::after { box-shadow: inset 0 0 0 1.5px var(--blue), inset 0 0 0 99px rgb(108 196 222 / .10); }
+.tile:hover::after { background: rgb(108 196 222 / .10); box-shadow: inset 0 0 0 1.5px var(--blue); }
 .tile.selected::after, .tile:focus-visible::after { box-shadow: 0 0 0 2.5px var(--blue), 0 0 0 4px rgb(255 255 255 / .55); }
 .tile.selected { z-index: 1; }
 .tile.lifted { visibility: hidden; }
@@ -287,10 +287,10 @@ body.pixels #paper { visibility: hidden; }
 .handle[data-edge="ne"], .handle[data-edge="sw"] { cursor: nesw-resize; }
 
 #slot { position: absolute; border-radius: 5px; background: rgb(108 196 222 / .30); box-shadow: inset 0 0 0 2px var(--blue); transition: left .16s var(--spring), top .16s var(--spring), width .16s var(--spring), height .16s var(--spring); pointer-events: none; }
-#hand { position: fixed; left: 0; top: 0; z-index: 20; pointer-events: none; border-radius: 4px; overflow: hidden; background: #e8e5dc; box-shadow: var(--lift); scale: 1.03; rotate: -1.2deg; transition: scale .2s var(--spring), opacity .2s; animation: lift .18s var(--spring); }
+#hand { position: fixed; left: 0; top: 0; z-index: 22; pointer-events: none; border-radius: 4px; overflow: hidden; background: #e8e5dc; box-shadow: var(--lift); scale: 1.03; rotate: -1.2deg; transition: scale .2s var(--spring), opacity .2s; animation: lift .18s var(--spring); }
 #hand canvas { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 #hand.refused { opacity: .55; }
-#hand.leaving { scale: .22; opacity: .8; }
+#hand.leaving { scale: .2; rotate: 7deg; }
 @keyframes lift { from { scale: 1; rotate: 0deg; box-shadow: 0 0 0 transparent; } }
 
 #free {
@@ -367,7 +367,7 @@ body.pixels #paper { visibility: hidden; }
 .busy #refresh .icon { animation: turn 1s linear infinite; }
 @keyframes turn { to { rotate: 360deg; } }
 #bin { display: flex; white-space: nowrap; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 99px; background: #1c2427; color: #e9f0f0; font-weight: 500; opacity: 0; scale: .9; pointer-events: none; transition: opacity .2s, scale .2s var(--spring), background .15s; box-shadow: var(--shadow); z-index: 21; }
-.dragging:not(.new-tile) #bin { opacity: 1; scale: 1; }
+.removable #bin { opacity: 1; scale: 1; }
 .dragging #view-bar { opacity: 0; }
 #bin.over { background: var(--blue); color: #0d2229; scale: 1.08; }
 #toast { display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(520px, 92vw); padding: 11px 20px; border-radius: 22px; background: #1c2427; color: #eef4f4; box-shadow: var(--lift); z-index: 30; animation: rise .25s var(--spring); }

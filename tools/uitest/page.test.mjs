@@ -141,13 +141,46 @@ test("update times: hours are tapped, the last one stays", async t => {
   assert.deepEqual(saved().update_times, ["06:00"]);
 });
 
-test("the button that says what a tile needs is inside flat tiles too", async t => {
-  const todo = (position, name, cell) => ({ position, name, config: { cell, padding_x: 16, padding_y: 12, fontsize: 14, language: "en", provider: "open-meteo" } });
-  const { page } = await open(t, base([todo(1, "Fullweather", [0, 0, 12, 3]), todo(2, "Todoist", [0, 3, 10, 2]), todo(3, "Stocks", [0, 5, 12, 1])]));
-  for (const tile of await page.locator(".tile").all()) {
-    const outer = await tile.boundingBox(), inner = await tile.locator(".todo button").boundingBox();
-    assert.ok(inner.y >= outer.y - 6 && inner.y + inner.height <= outer.y + outer.height + 6, `${JSON.stringify(inner)} in ${JSON.stringify(outer)}`);
-  }
+test("a fast pull moves the edge, and nothing sticks to the mouse afterwards", async t => {
+  const { page } = await open(t, three());
+  await page.click(".tile");
+  const [x, y] = await center(page, ".tile.selected .handle[data-edge=s]");
+  const p = await page.locator("#page").boundingBox();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + p.height / 16 * 2); // at once, far outside the handle
+  await page.mouse.up();
+  await page.waitForTimeout(350);
+  const now = [[0, 0, 12, 6], [0, 6, 12, 4], [0, 10, 12, 6]];
+  assert.deepEqual(await cellsOf(page), now);
+  await page.mouse.move(x, y - 60);
+  await page.mouse.move(x, y + 90, { steps: 5 });
+  assert.deepEqual(await cellsOf(page), now, "a drag without a button");
+  assert.equal(await page.evaluate(() => document.body.classList.contains("dragging")), false);
+});
+
+test("a fast pull out of the gallery adds the tile", async t => {
+  const { page } = await open(t, base([text([0, 0, 12, 4])]));
+  const p = await page.locator("#page").boundingBox();
+  await page.mouse.move(...(await center(page, "[data-module=Greek] .sheet")).slice(0, 2));
+  await page.mouse.down();
+  await page.mouse.move(p.x + p.width / 2, p.y + p.height * 0.6);
+  await page.mouse.up();
+  await page.waitForTimeout(350);
+  assert.equal(await page.locator(".tile").count(), 2);
+});
+
+test("Undo in a message takes back what the message says, or it is gone", async t => {
+  const { page } = await open(t, three());
+  await page.click(".tile");
+  await page.locator("#tile-bar").getByRole("button", { name: "Remove" }).click();
+  assert.match(await page.textContent("#toast"), /removed/);
+  await page.click("[data-module=Greek]");
+  assert.equal(await page.locator("#toast button").count(), 0, "Undo would now remove the new tile");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  assert.equal(await page.locator(".tile").count(), 3);
 });
 
 test("a new page wakes once a day, in the form and after undo", async t => {
@@ -165,15 +198,11 @@ test("a new page wakes once a day, in the form and after undo", async t => {
   assert.deepEqual(saved().update_times, ["06:00"]);
 });
 
-test("Undo in a message takes back what the message says, or it is gone", async t => {
-  const { page } = await open(t, three());
-  await page.click(".tile");
-  await page.locator("#tile-bar").getByRole("button", { name: "Remove" }).click();
-  assert.match(await page.textContent("#toast"), /removed/);
-  await page.click("[data-module=Greek]");
-  assert.equal(await page.locator("#toast button").count(), 0, "Undo would now remove the new tile");
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+z");
-  await page.keyboard.press("Control+z");
-  assert.equal(await page.locator(".tile").count(), 3);
+test("the button that says what a tile needs is inside flat tiles too", async t => {
+  const todo = (position, name, cell) => ({ position, name, config: { cell, padding_x: 16, padding_y: 12, fontsize: 14, language: "en", provider: "open-meteo" } });
+  const { page } = await open(t, base([todo(1, "Fullweather", [0, 0, 12, 3]), todo(2, "Todoist", [0, 3, 10, 2]), todo(3, "Stocks", [0, 5, 12, 1])]));
+  for (const tile of await page.locator(".tile").all()) {
+    const outer = await tile.boundingBox(), inner = await tile.locator(".todo button").boundingBox();
+    assert.ok(inner.y >= outer.y - 6 && inner.y + inner.height <= outer.y + outer.height + 6, `${JSON.stringify(inner)} in ${JSON.stringify(outer)}`);
+  }
 });
