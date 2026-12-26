@@ -1,6 +1,6 @@
 # Glossary
 
-Domain words used in code, issues and reviews. German UI words in brackets.
+Domain words used in code, issues and reviews. German words in brackets.
 
 **Page** [Seite]: the portrait canvas a cycle draws: panel height × width. The info line, when on, takes its bottom strip; the tiles share the rest.
 
