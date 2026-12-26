@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"inkycal/internal/testkit"
 )
 
 const ics = `BEGIN:VCALENDAR
@@ -64,6 +66,24 @@ func TestDryRunWritesPreview(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "state", "state.json")); err != nil {
 		t.Error("state not written")
+	}
+}
+
+// The installer has already rendered the page when one asks for a preview: the picture is
+// written although the page did not change.
+func TestDryRunAlwaysWritesPreview(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "settings.json")
+	testkit.WriteFile(t, settings, `{"model":"epd_7_in_5_v2_colour","image_hash":true,"modules":[
+	  {"position":1,"name":"TextToDisplay","config":{"size":[480,800],"text":"hello","padding_x":10,"padding_y":10}}]}`)
+	for _, name := range []string{"first.png", "second.png"} {
+		out := filepath.Join(dir, name)
+		if code := run([]string{"--mode", "dry-run", "--settings", settings, "--out", out, "--state-dir", filepath.Join(dir, "state")}); code != 0 {
+			t.Fatalf("%s: exit code %d", name, code)
+		}
+		if _, err := os.Stat(out); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

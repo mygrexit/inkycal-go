@@ -48,6 +48,7 @@ type Options struct {
 	Loc      *time.Location
 	Now      func() time.Time
 	Registry map[string]modules.Factory
+	Redraw   bool // show the page even if it did not change (dry-run)
 }
 
 type Timings struct {

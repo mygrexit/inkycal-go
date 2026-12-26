@@ -150,7 +150,7 @@ func (c *cycle) planRefresh(frame render.Frame) refresh {
 	if !bool(s.DisableCalibration) && schedule.CalibrationDue(c.now, s.CalibrationHours, c.saved.LastCalibration) {
 		r.clean = int(s.CalibrationCycles)
 	}
-	r.show = r.clean > 0 || !bool(s.ImageHash) || frame.Hash() != c.saved.LastHash
+	r.show = r.clean > 0 || c.Redraw || !bool(s.ImageHash) || frame.Hash() != c.saved.LastHash
 	c.res.Refreshed = r.show
 	if !r.show {
 		slog.Info("image unchanged, skipping refresh")

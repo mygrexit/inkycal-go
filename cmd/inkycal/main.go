@@ -129,6 +129,7 @@ func runMode(mode, settingsPath, out, stateDir, pisugarAddr string) error {
 		Loc:      time.Local,
 		Now:      time.Now,
 		Registry: app.Registry,
+		Redraw:   mode == "dry-run",
 	}
 	if mode == "clear" {
 		return app.Calibrate(o)
