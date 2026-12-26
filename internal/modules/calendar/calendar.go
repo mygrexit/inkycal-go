@@ -175,7 +175,7 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 	capH := c.CapHeight(body)
 
 	merged := mergeSources(events, m.labels, m.dedupe, lang)
-	rows := buildEventRows(merged, now, 200, dateFormat(m.dateFormat, m.weekdayPrefix), m.timeFormat, lang)
+	rows := buildEventRows(merged, now, dateFormat(m.dateFormat, m.weekdayPrefix), m.timeFormat, lang)
 	if len(rows) == 0 {
 		width := c.W - inset
 		lines := c.WrapStyle(i18n.T(lang, "no_events"), body, width, width)

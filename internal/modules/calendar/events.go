@@ -158,8 +158,8 @@ func clockRange(e ical.Event, shown time.Time, timeFmt, lang string) string {
 }
 
 // buildEventRows lists events that have not ended and start within four weeks,
-// sorted by start, at most limit rows. Today marks events running on today's date.
-func buildEventRows(events []labeledEvent, now time.Time, limit int, dateFmt, timeFmt, lang string) []eventRow {
+// sorted by start. Today marks events running on today's date.
+func buildEventRows(events []labeledEvent, now time.Time, dateFmt, timeFmt, lang string) []eventRow {
 	loc := now.Location()
 	horizon := now.AddDate(0, 0, 28)
 	todayStart := dateOnly(now)
@@ -171,10 +171,6 @@ func buildEventRows(events []labeledEvent, now time.Time, limit int, dateFmt, ti
 		}
 	}
 	sort.SliceStable(upcoming, func(i, j int) bool { return upcoming[i].Start.Before(upcoming[j].Start) })
-	limit = max(0, limit)
-	if len(upcoming) > limit {
-		upcoming = upcoming[:limit]
-	}
 	rows := make([]eventRow, 0, len(upcoming))
 	for _, e := range upcoming {
 		start := e.Start.In(loc)
