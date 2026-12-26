@@ -38,6 +38,8 @@ var (
 	// Block tags separate words, inline tags (<b>, <sub>) sit inside them.
 	blockTagRe = regexp.MustCompile(`(?i)</?(p|br|div|li|ul|ol|h[1-6]|tr|td|th|table|blockquote|hr)\b[^<]*?>`)
 	tagRe      = regexp.MustCompile(`<[^<]+?>`)
+	// Formatting in a headline; anything else in <> there is text ("Using <canvas>").
+	formatRe = regexp.MustCompile(`(?i)</?(a|b|i|u|em|strong|span|sub|sup|small)\b[^<>]*>`)
 )
 
 var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Module, error) {
@@ -64,11 +66,11 @@ type item struct {
 // entry cleans one feed item: tags stripped before entities are decoded
 // (escaped markup stays text), whitespace and line breaks folded.
 func entry(title, description, source string) item {
-	text := html.UnescapeString(tagRe.ReplaceAllString(blockTagRe.ReplaceAllString(description, " "), ""))
+	clean := func(s string) string { return strings.Join(strings.Fields(html.UnescapeString(s)), " ") }
 	return item{
-		Title:   strings.Join(strings.Fields(title), " "),
-		Summary: strings.Join(strings.Fields(text), " "),
-		Source:  strings.Join(strings.Fields(source), " "),
+		Title:   clean(formatRe.ReplaceAllString(title, "")),
+		Summary: clean(tagRe.ReplaceAllString(blockTagRe.ReplaceAllString(description, " "), "")),
+		Source:  clean(source),
 	}
 }
 

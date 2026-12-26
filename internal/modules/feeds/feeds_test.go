@@ -88,6 +88,24 @@ func TestEntriesWithoutSummaryShowTheirContent(t *testing.T) {
 	}
 }
 
+// gofeed hands on titles in CDATA and HTML titles as HTML.
+func TestTitleIsPlainText(t *testing.T) {
+	for title, want := range map[string]string{
+		`<title><![CDATA[Trump&#8217;s tariffs &amp; trade]]></title>`:               "Trump’s tariffs & trade",
+		`<title type="html">AT&amp;amp;T &lt;b class="x"&gt;rises&lt;/b&gt;</title>`: "AT&T rises",
+		`<title>Using &lt;canvas&gt;, a &lt; b</title>`:                              "Using <canvas>, a < b",
+	} {
+		f, err := gofeed.NewParser().ParseString(`<feed xmlns="http://www.w3.org/2005/Atom"><title>R &amp;amp; D</title>
+			<entry>` + title + `<summary>s</summary></entry></feed>`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := entriesFromFeed(f); !slices.Equal(got, []item{{want, "s", "R & D"}}) {
+			t.Errorf("%s: %+v", title, got)
+		}
+	}
+}
+
 func TestFetchEntriesSkipsBrokenFeed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
