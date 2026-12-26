@@ -29,9 +29,9 @@ func TestParseLineQuotesAndFolding(t *testing.T) {
 	loc := testkit.Berlin(t)
 	ics := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;TZID=\"Europe/Berlin\":20261016T090000\r\nSUMMARY:Lange Be\r\n sprechung\\, mit Komma\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 	from := time.Date(2026, 10, 16, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 1), loc)
-	if err != nil || len(ev) != 1 {
-		t.Fatalf("%v %+v", err, ev)
+	ev := parse([]byte(ics), from, from.AddDate(0, 0, 1), loc)
+	if len(ev) != 1 {
+		t.Fatalf("%+v", ev)
 	}
 	if ev[0].Title != "Lange Besprechung, mit Komma" || ev[0].Start.Hour() != 9 {
 		t.Errorf("%q at %s", ev[0].Title, ev[0].Start)
@@ -59,9 +59,9 @@ func TestUnfoldLongProperty(t *testing.T) {
 	folded := "ATTACH:" + strings.Repeat("\r\n "+strings.Repeat("A", 74), size/74)
 	for name, attachment := range map[string]string{"folded": folded, "one line": "ATTACH:" + strings.Repeat("A", size)} {
 		start := time.Now()
-		lines, err := unfold(strings.NewReader("UID:x\r\n" + attachment + "\r\nSUMMARY:Mit Anhang\r\n"))
-		if err != nil || len(lines) != 3 || len(lines[1]) < size-74 || lines[2] != "SUMMARY:Mit Anhang" {
-			t.Errorf("%s: %d lines, err %v", name, len(lines), err)
+		lines := unfold([]byte("UID:x\r\n" + attachment + "\r\nSUMMARY:Mit Anhang\r\n"))
+		if len(lines) != 3 || len(lines[1]) < size-74 || lines[2] != "SUMMARY:Mit Anhang" {
+			t.Errorf("%s: %d lines", name, len(lines))
 		}
 		if took := time.Since(start); took > 5*time.Second { // a few ms; adding each line to the last took half a minute
 			t.Errorf("%s: %s for %d MiB", name, took, size>>20)

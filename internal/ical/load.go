@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,55 +42,42 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 		err    error
 	}
 	results := make([]result, len(urls)+len(files))
+	read := func(source int, name string, body []byte) {
+		r := &results[source]
+		if err := checkCalendar(body); err != nil {
+			r.err = fmt.Errorf("%s: %w", name, err)
+			return
+		}
+		r.events = parse(body, from, to, loc)
+		for i := range r.events {
+			r.events[i].Source = source
+		}
+	}
 	var wg sync.WaitGroup
 	for i, u := range urls {
-		wg.Add(1)
-		go func(i int, u string) {
-			defer wg.Done()
+		wg.Go(func() {
 			if scheme, rest, _ := strings.Cut(u, "://"); strings.EqualFold(scheme, "webcal") {
 				u = "https://" + rest
 			}
+			name := fmt.Sprintf("calendar %d", i+1) // the address is a secret
 			res, err := fc.Get(ctx, u, nil)
 			if err != nil {
-				results[i].err = fmt.Errorf("calendar %d: %w", i+1, err)
+				results[i].err = fmt.Errorf("%s: %w", name, err)
 				return
 			}
-			if err := checkCalendar(res.Body); err != nil {
-				results[i].err = fmt.Errorf("calendar %d: %w", i+1, err)
-				return
-			}
-			ev, err := Parse(bytes.NewReader(res.Body), from, to, loc)
-			if err != nil {
-				results[i].err = fmt.Errorf("calendar %d: %w", i+1, err)
-				return
-			}
-			for j := range ev {
-				ev[j].Source = i
-			}
-			results[i] = result{events: ev, stale: res.Stale}
-		}(i, u)
+			results[i].stale = res.Stale
+			read(i, name, res.Body)
+		})
 	}
-	wg.Wait()
 	for i, path := range files {
-		r := &results[len(urls)+i]
 		body, err := os.ReadFile(path)
 		if err != nil {
-			r.err = err
+			results[len(urls)+i].err = err // names the file already
 			continue
 		}
-		if err := checkCalendar(body); err != nil {
-			r.err = fmt.Errorf("%s: %w", path, err)
-			continue
-		}
-		r.events, err = Parse(bytes.NewReader(body), from, to, loc)
-		if err != nil {
-			r.err = fmt.Errorf("%s: %w", path, err)
-			continue
-		}
-		for j := range r.events {
-			r.events[j].Source = len(urls) + i
-		}
+		read(len(urls)+i, path, body)
 	}
+	wg.Wait()
 
 	// A dead calendar must not hide the others: keep what loaded, fail only if nothing did.
 	var all []Event
@@ -111,6 +98,6 @@ func Load(ctx context.Context, fc *fetch.Client, urls, files []string, from, to 
 		slog.Warn("calendar: some sources failed, showing the others", "err", errors.Join(errs...))
 		stale = true
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Start.Before(all[j].Start) })
+	slices.SortStableFunc(all, byStart)
 	return all, stale, nil
 }

@@ -99,10 +99,7 @@ func TestRecurrenceMatchesDateutil(t *testing.T) {
 	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 1, 0, 0, 0, 0, loc)
 	to := time.Date(2027, 2, 1, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(recurrenceICS), from, to, loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(recurrenceICS), from, to, loc)
 	got := map[string][]string{}
 	for _, e := range ev {
 		got[e.Title] = append(got[e.Title], e.Start.Format("01-02 15:04"))

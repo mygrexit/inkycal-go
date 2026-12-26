@@ -59,10 +59,7 @@ func TestParse(t *testing.T) {
 	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 10, 0, 0, 0, 0, loc)
 	to := from.AddDate(0, 0, 14)
-	ev, err := Parse(strings.NewReader(testICS), from, to, loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(testICS), from, to, loc)
 	var got []string
 	for _, e := range ev {
 		got = append(got, e.Start.Format("01-02 15:04")+" "+e.Title)
@@ -88,10 +85,7 @@ func TestParse(t *testing.T) {
 func TestParseTimedEventStartingExactlyAtFrom(t *testing.T) {
 	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 12, 9, 30, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(testICS), from, from.Add(time.Hour), loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(testICS), from, from.Add(time.Hour), loc)
 	if len(ev) != 1 || ev[0].Title != "Zahnarzt" {
 		t.Fatalf("got %+v", ev)
 	}
@@ -110,10 +104,7 @@ func TestParseMultiDayEventStartedTheDayBefore(t *testing.T) {
 func listed(t *testing.T, events string, day time.Time, days int) string {
 	t.Helper()
 	ics := "BEGIN:VCALENDAR\n" + events + "END:VCALENDAR\n"
-	ev, err := Parse(strings.NewReader(ics), day, day.AddDate(0, 0, days), day.Location())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(ics), day, day.AddDate(0, 0, days), day.Location())
 	var out []string
 	for _, e := range ev {
 		layout := "2 Jan 15:04"

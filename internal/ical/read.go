@@ -1,11 +1,8 @@
 package ical
 
 import (
-	"bufio"
 	"bytes"
 	"fmt"
-	"io"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -21,12 +18,10 @@ type prop struct {
 }
 
 // unfold joins RFC 5545 folded lines (continuations start with a space or tab).
-func unfold(r io.Reader) ([]string, error) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(nil, math.MaxInt) // a line can be a whole attachment; the callers have it in memory anyway
-	var text strings.Builder    // joined here, as adding to a string copies it each time
-	for sc.Scan() {
-		l := bytes.TrimRight(sc.Bytes(), "\r")
+func unfold(body []byte) []string {
+	var text strings.Builder // a property can be a whole attachment: adding to a string would copy it for each line
+	for l := range bytes.Lines(body) {
+		l = bytes.TrimRight(l, "\r\n")
 		if text.Len() > 0 {
 			if len(l) > 0 && (l[0] == ' ' || l[0] == '\t') {
 				text.Write(l[1:])
@@ -36,7 +31,7 @@ func unfold(r io.Reader) ([]string, error) {
 		}
 		text.Write(l)
 	}
-	return strings.Split(text.String(), "\n"), sc.Err()
+	return strings.Split(text.String(), "\n")
 }
 
 // parseLine splits a content line; colons and semicolons inside quoted parameter values are kept.
@@ -159,15 +154,12 @@ type vevent struct {
 	cancelled    bool
 }
 
-func parseEvents(r io.Reader, loc *time.Location) ([]*vevent, error) {
-	lines, err := unfold(r)
-	if err != nil {
-		return nil, err
-	}
+// parseEvents reads the VEVENTs of a calendar; repeats are not expanded yet.
+func parseEvents(body []byte, loc *time.Location) []*vevent {
 	var out []*vevent
 	var cur *vevent
 	depth := 0 // nesting inside the VEVENT (VALARM etc.)
-	for _, l := range lines {
+	for _, l := range unfold(body) {
 		p, ok := parseLine(l)
 		if !ok {
 			continue
@@ -233,5 +225,5 @@ func parseEvents(r io.Reader, loc *time.Location) ([]*vevent, error) {
 			cur.cancelled = strings.EqualFold(strings.TrimSpace(p.value), "CANCELLED")
 		}
 	}
-	return out, nil
+	return out
 }

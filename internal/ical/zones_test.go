@@ -33,10 +33,7 @@ END:VEVENT
 END:VCALENDAR
 `
 	from := time.Date(2026, 10, 13, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 1), loc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ev := parse([]byte(ics), from, from.AddDate(0, 0, 1), loc)
 	got := map[string]int{}
 	for _, e := range ev {
 		got[e.Title] = e.Start.Hour()
@@ -61,7 +58,7 @@ func TestMapTZIDWithPrefix(t *testing.T) {
 }
 
 // Outlook writes the organiser's Windows zone; the invitation shows in the zone of the panel.
-func TestParseWindowsZones(t *testing.T) {
+func TestWindowsZones(t *testing.T) {
 	loc := testkit.Berlin(t)
 	for zone, want := range map[string]string{
 		"India Standard Time":       "06:00",

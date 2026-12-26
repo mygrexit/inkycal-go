@@ -4,9 +4,8 @@
 package ical
 
 import (
-	"io"
 	"log/slog"
-	"sort"
+	"slices"
 	"time"
 
 	"inkycal/internal/timefmt"
@@ -19,12 +18,11 @@ type Event struct {
 	Source     int // index of the calendar it came from: URLs first, then files
 }
 
-// Parse returns events overlapping [from, to), sorted by start.
-func Parse(r io.Reader, from, to time.Time, loc *time.Location) ([]Event, error) {
-	vevents, err := parseEvents(r, loc)
-	if err != nil {
-		return nil, err
-	}
+func byStart(a, b Event) int { return a.Start.Compare(b.Start) }
+
+// parse returns the events of a calendar that overlap [from, to), sorted by start.
+func parse(body []byte, from, to time.Time, loc *time.Location) []Event {
+	vevents := parseEvents(body, loc)
 	// Overrides (RECURRENCE-ID) replace single occurrences of their series.
 	type key struct {
 		uid string
@@ -69,8 +67,8 @@ func Parse(r io.Reader, from, to time.Time, loc *time.Location) ([]Event, error)
 			add(e, s)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
-	return out, nil
+	slices.SortStableFunc(out, byStart)
+	return out
 }
 
 // length is the event's duration: DTEND, else DURATION, else one day for a date and
