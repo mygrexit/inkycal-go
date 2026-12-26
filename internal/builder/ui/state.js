@@ -2,7 +2,7 @@
 // change to them. The other files show it: they register with onChange.
 import { cellRect, minSpans, bestFree, makeRoom, placeMissing, fromLegacy, moveCell } from "./grid.js";
 import { arrange, grow } from "./arrange.js";
-import { newTile, placeTile, moveTile, innerOf } from "./tile.js";
+import { newTile, borrow, placeTile, moveTile, innerOf } from "./tile.js";
 import { flag } from "./form.js";
 
 export const state = {
@@ -60,12 +60,13 @@ export function innerSize(entry) {
   return innerOf(grid(), entry.config, p.pageW, p.areaH);
 }
 
-// wishFor is the size a new tile would like: its picture in the gallery is drawn in panel
-// pixels, so it comes out looking like that. Nearly the full width becomes the full width.
+// wishFor is the size a new tile would like: it comes out looking like its picture in the
+// gallery, which is drawn for a page 480 pixels wide (7.5″). Nearly the full width becomes
+// the full width.
 export function wishFor(entry) {
   const p = page(), g = grid();
   const [minC, minR] = spansFor(entry);
-  const [w, h] = state.sizes[entry.name] || [p.pageW, p.areaH / 4];
+  const [w, h] = state.sizes[entry.name]?.map(px => (px * p.pageW) / 480) || [p.pageW, p.areaH / 4];
   const cols = Math.min(g.columns, Math.max(minC, Math.round(w / (p.pageW / g.columns))));
   const rows = Math.min(g.rows, Math.max(minR, Math.round(h / (p.areaH / g.rows))));
   return [cols * 3 >= g.columns * 2 ? g.columns : cols, rows];
@@ -118,10 +119,12 @@ export function redo() {
   restore(step);
 }
 
-// startOver begins a new history with the current settings.
-export function startOver() {
+// startOver begins a new history with the current settings. asSaved: they are what the
+// file has, apart from details the builder writes in its own way.
+export function startOver({ asSaved }) {
   state.ids = modules().map(() => nextId++);
   syncSizes();
+  if (asSaved) state.saved = snapshot();
   past.length = 0;
   future = [];
   past.push({ json: snapshot(), ids: [...state.ids] });
@@ -168,7 +171,7 @@ export function append(entry, cell) {
   state.selected = modules().length - 1;
 }
 
-export const makeTile = name => newTile(state.catalog, name, {}, defaultLanguage());
+export const makeTile = name => newTile(state.catalog, name, borrow(state.catalog, name, modules()), defaultLanguage());
 
 // addTile puts a tile where there is most room, at most as big as wish. On a full page
 // another one gives up some: then its title is returned as shrunk. no: there is no room.

@@ -1,10 +1,12 @@
 // The assistant: display, template, what the tiles need, updates. Four steps from an
 // empty page to one that works.
 import { $, h, button, icon, toast } from "./dom.js";
-import { state, modules, metaOf, titleOf, page, replacePage, commit, defaultLanguage } from "./state.js";
+import { state, modules, metaOf, titleOf, page, rectOf, replacePage, commit, defaultLanguage } from "./state.js";
 import { displayList, chooseDisplay } from "./displays.js";
 import { sample, loadSamples, onPreview } from "./preview.js";
-import { missing } from "./form.js";
+import { missing, question } from "./form.js";
+import { inkCss } from "./look.js";
+import { picture } from "./gallery.js";
 import { moduleField } from "./inspector.js";
 import { updatesEditor } from "./updates.js";
 import { SCHEDULES, applySchedule, applyTemplate, templateFits, pickSchedule } from "./wizard.js";
@@ -54,13 +56,25 @@ function show(step) {
   $("#wizard-body").scrollTop = 0;
 }
 
-// mirror shows the page beside a form, as the panel would draw it now.
+// mirror shows the page beside a form, as the panel would draw it now. A tile that still
+// needs something shows the sample of what it will be, as on the page itself.
 function mirror(canvas = $("#wizard .easel canvas")) {
   const paper = $("#paper");
   if (!canvas || !paper.width) return;
   canvas.width = paper.width;
   canvas.height = paper.height;
-  canvas.getContext("2d").drawImage(paper, 0, 0);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(paper, 0, 0);
+  for (const m of modules()) {
+    const example = question(metaOf(m.name), m.config) && picture(m.name);
+    if (!example || !m.config.cell) continue;
+    const r = rectOf(m.config.cell), zoom = r.w / example.width, rows = Math.min(example.height, r.h / zoom);
+    ctx.fillStyle = inkCss("white");
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.globalAlpha = 0.26;
+    ctx.drawImage(example, 0, 0, example.width, rows, r.x, r.y, r.w, rows * zoom);
+    ctx.globalAlpha = 1;
+  }
 }
 
 function withPage(...form) {

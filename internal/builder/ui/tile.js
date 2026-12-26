@@ -11,6 +11,20 @@ export function newTile(catalog, name, preset, language) {
   return { position: 0, name, config: { ...defaults, ...preset, padding_x: px, padding_y: py, language } };
 }
 
+// What tiles of one kind share: the town of the weather tiles, the calendars of the others.
+const SHARED = ["provider", "location", "latitude", "longitude", "api_key", "ical_urls", "ical_files"];
+
+// borrow is what a new tile takes over from the ones on the page, so nobody enters an
+// address twice: the shared settings of the first tile of its group that has any.
+export function borrow(catalog, name, modules) {
+  const metaOf = n => catalog.modules.find(m => m.name === n);
+  const meta = metaOf(name);
+  const keys = (meta?.fields || []).map(f => f.key).filter(k => SHARED.includes(k));
+  const has = (config, k) => config[k] !== undefined && config[k] !== "";
+  const from = modules.find(m => metaOf(m.name)?.group === meta?.group && keys.some(k => k !== "provider" && has(m.config, k)));
+  return from ? Object.fromEntries(keys.filter(k => has(from.config, k)).map(k => [k, from.config[k]])) : {};
+}
+
 // placeTile puts config's tile on cell: its pixel size (upstream reads it) and the
 // automatic font size for its inner area.
 export function placeTile(catalog, grid, config, cell, pageW, areaH) {

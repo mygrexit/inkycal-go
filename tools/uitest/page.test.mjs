@@ -63,7 +63,7 @@ test("a tile dropped on the bin is removed", async t => {
   const bin = await center(page, "#bin");
   await drag(page, (await center(page, ".tile")).slice(0, 2), bin.slice(0, 2));
   assert.deepEqual(await cellsOf(page), [[0, 4, 12, 6], [0, 10, 12, 6]]);
-  await page.keyboard.press("Control+z");
+  await page.click("#toast button"); // Undo
   assert.equal((await cellsOf(page)).length, 3);
   assert.deepEqual((await cellsOf(page))[0], [0, 0, 12, 4], "undo has the place from before the drag");
 });

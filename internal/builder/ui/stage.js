@@ -128,7 +128,7 @@ function renderTiles() {
 function newElement(id) {
   const index = () => state.ids.indexOf(id);
   const el = h("div", { class: "tile", tabIndex: 0, role: "button" },
-    h("canvas", { class: "print" }),
+    h("div", { class: "clip" }, h("canvas", { class: "print" })),
     h("div", { class: "todo" }),
     h("span", { class: "label" }),
     EDGES.map(edge => h("div", { class: "handle", data: { edge } })));
@@ -195,8 +195,9 @@ function renderBar() {
   bar.classList.toggle("beside-frame", beside);
   bar.classList.toggle("left", beside && left);
   bar.classList.toggle("below", below);
-  bar.style.left = `${beside ? frame.offsetLeft + (left ? -14 : frame.offsetWidth + 14) : x + (r.x + r.w / 2) * s}px`;
-  bar.style.top = `${beside ? Math.max(half + 4, Math.min(frame.offsetTop + frame.offsetHeight - half, y + (r.y + r.h / 2) * s)) : y + (below ? r.y + r.h : r.y) * s}px`;
+  const inside = (v, half, size) => Math.max(half + 4, Math.min(size - half - 4, v));
+  bar.style.left = `${beside ? frame.offsetLeft + (left ? -14 : frame.offsetWidth + 14) : inside(x + (r.x + r.w / 2) * s, bar.offsetWidth / 2, $("#stage").clientWidth)}px`;
+  bar.style.top = `${beside ? inside(y + (r.y + r.h / 2) * s, half, frame.offsetTop + frame.offsetHeight) : y + (below ? r.y + r.h : r.y) * s}px`;
 }
 
 // ---------- the refresh flash ----------

@@ -142,7 +142,7 @@ textarea.prose { font: inherit; min-height: 118px; }
 #status.error { color: var(--attention); }
 #save { min-width: 84px; }
 .inks { display: inline-flex; margin-left: 2px; }
-.inks i { width: 11px; height: 11px; border-radius: 50%; margin-left: -3px; box-shadow: 0 0 0 1.5px var(--raised), 0 0 0 2px var(--line); }
+.inks i { width: 11px; height: 11px; border-radius: 50%; margin-left: -3px; box-shadow: 0 0 0 1.5px var(--raised), inset 0 0 0 1px rgb(90 90 80 / .55); }
 
 /* ---------- the three columns ---------- */
 
@@ -211,7 +211,8 @@ body.pixels #paper { visibility: hidden; }
   background-position: calc(-50% / var(--columns)) calc(-50% / var(--rows));
 }
 .tile { position: absolute; cursor: grab; touch-action: none; user-select: none; outline: 0; container-type: size; }
-.arranging .tile { background: var(--paper); transition: left .28s var(--spring), top .28s var(--spring), width .28s var(--spring), height .28s var(--spring); overflow: hidden; }
+.arranging .tile { background: var(--paper); transition: left .28s var(--spring), top .28s var(--spring), width .28s var(--spring), height .28s var(--spring); }
+.clip { position: absolute; inset: 0; overflow: hidden; }
 .print { display: none; position: absolute; left: 0; top: 0; }
 .arranging .print { display: block; }
 .print.sample { width: 100% !important; }
@@ -243,22 +244,22 @@ body.pixels #paper { visibility: hidden; }
 .tile:hover .label, .tile.error .label { opacity: 1; }
 .tile.selected:not(.error) .label { opacity: 0; }
 .tile.error .label { color: #5a3500; background: #ffdf9e; }
-.arranging .label { opacity: 0 !important; }
+.dragging .label { opacity: 0 !important; }
 
 /* what a tile still needs, over the sample of what it will show */
 .todo:empty { display: none; }
 .todo { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: #e8e5dc; }
-.todo canvas { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: .26; }
+.todo canvas { grid-area: 1 / 1; align-self: start; width: 100%; opacity: .26; }
 .todo button { grid-area: 1 / 1; z-index: 1; background: #15201f; color: #fff; box-shadow: 0 6px 16px -4px rgb(0 0 0 / .4); }
 .todo .icon { width: 16px; height: 16px; }
-.arranging .todo button { opacity: 0; }
+.dragging .todo button { opacity: 0; }
 @container (max-width: 190px) or (max-height: 46px) {
   .todo button { min-height: 30px; width: 30px; padding: 0; font-size: 0; gap: 0; }
 }
 
 .handle { position: absolute; display: none; z-index: 2; }
 .tile.selected .handle { display: block; }
-.arranging .handle { opacity: 0; }
+.dragging .handle { opacity: 0; }
 .handle[data-edge="n"], .handle[data-edge="s"] { left: 12px; right: 12px; height: 16px; cursor: ns-resize; }
 .handle[data-edge="e"], .handle[data-edge="w"] { top: 12px; bottom: 12px; width: 16px; cursor: ew-resize; }
 .handle[data-edge="n"] { top: -8px; }
@@ -305,6 +306,9 @@ body.pixels #paper { visibility: hidden; }
 #stage:hover #free, #free.empty, #free:focus-visible { opacity: 1; }
 #free.empty { flex-direction: column; gap: 14px; background: #e8e5dc; font-size: 17px; }
 #free.empty .icon { width: 34px; height: 34px; }
+/* in a small gap only the plus */
+#free { container-type: size; }
+@container (max-width: 170px) or (max-height: 34px) { #free span { display: none; } }
 #free:hover { background: rgb(108 196 222 / .16); }
 .arranging #free { opacity: 0 !important; }
 
@@ -323,6 +327,7 @@ body.pixels #paper { visibility: hidden; }
   background: #1c2427;
   box-shadow: var(--lift);
   white-space: nowrap;
+  transition: top .28s var(--spring), left .28s var(--spring), opacity .15s;
   animation: rise .2s var(--spring);
 }
 #tile-bar.below { translate: -50% 12px; }
@@ -333,7 +338,7 @@ body.pixels #paper { visibility: hidden; }
 #tile-bar .round { width: 32px; min-height: 32px; }
 #tile-bar .round:hover:not(:disabled) { background: rgb(255 255 255 / .16); }
 #tile-bar .gap { width: 1px; height: 20px; margin: 0 4px; background: rgb(255 255 255 / .2); }
-.arranging #tile-bar { opacity: 0; pointer-events: none; }
+.dragging #tile-bar { opacity: 0; pointer-events: none; }
 @keyframes rise { from { opacity: 0; margin-top: 6px; } }
 
 .swatch {
@@ -524,6 +529,7 @@ dialog h2 { font-size: 26px; }
 @media (max-width: 1180px) {
   main { grid-template-columns: 200px minmax(0, 1fr) 330px; }
   .cards { grid-template-columns: 1fr; }
+  .wide-tile { grid-column: auto; }
   #top .plain span, #top kbd { display: none; }
 }
 @media (max-width: 900px) {

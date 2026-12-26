@@ -67,7 +67,7 @@ async function load() {
     document.body.textContent = "Open the address the builder printed in the terminal (it contains #token=…).";
     return;
   }
-  let isNew = false;
+  let isNew = false, converted = "";
   try {
     state.catalog = await (await api("GET", "/api/catalog")).json();
     const [res] = await Promise.all([api("GET", "/api/settings"), loadFonts(), loadPictures()]);
@@ -76,8 +76,7 @@ async function load() {
     s.modules = (s.modules || []).sort((a, b) => (a.position || 0) - (b.position || 0));
     for (const m of s.modules) m.config = normalize(m.name, m.config || {});
     state.settings = s;
-    state.saved = isNew ? "" : snapshot();
-    const converted = toGrid();
+    converted = toGrid();
     if (converted) toast(converted + " Nothing is written until you save.");
     if (!panel()) toast(`"${s.model}" is not a display the builder knows.`, ["Choose yours", openDisplays]);
   } catch (err) {
@@ -85,7 +84,7 @@ async function load() {
     return;
   }
   document.body.classList.remove("loading");
-  startOver();
+  startOver({ asSaved: !isNew && !converted });
   if (isNew) openAssistant({ isNew });
 }
 
