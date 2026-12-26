@@ -58,7 +58,8 @@ func serveBuilder(ctx context.Context, settingsPath, stateDir, listen string, ou
 	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", listen)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", listen)
 	if err != nil {
 		return err
 	}
