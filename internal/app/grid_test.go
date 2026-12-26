@@ -19,7 +19,7 @@ func gridOptions(t *testing.T, cells ...string) *Options {
 	o.Settings.Dividers = true
 	names := []string{"Dot", "Dot", "Fail"}
 	for i, c := range cells {
-		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: i + 1, Name: names[i],
+		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: config.FlexInt(i + 1), Name: names[i],
 			Config: json.RawMessage(`{"cell":` + c + `,"padding_x":10,"padding_y":10}`)})
 	}
 	return o
@@ -89,7 +89,7 @@ func TestComposeGridBrokenConfigShowsHint(t *testing.T) {
 		`{"cell":[0,0,1,1],"padding_x":300,"padding_y":10}`,
 		`{"cell":[1,0,1,1],"padding_x":"abc"}`,
 	} {
-		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: i + 1, Name: "Dot", Config: json.RawMessage(cfg)})
+		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: config.FlexInt(i + 1), Name: "Dot", Config: json.RawMessage(cfg)})
 	}
 	got, err := Compose(context.Background(), o.composeOptions(), o.Now())
 	if err != nil {

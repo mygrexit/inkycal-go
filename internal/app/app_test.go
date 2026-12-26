@@ -117,7 +117,7 @@ func testOptions(t *testing.T, names ...string) (*Options, *fakeDisplay, *fakePi
 		CalibrationCycles: 1, ImageHash: true, UsePiSugar: true, ShutdownAfterRun: true,
 	}
 	for i, n := range names {
-		s.Modules = append(s.Modules, config.ModuleEntry{Position: i + 1, Name: n,
+		s.Modules = append(s.Modules, config.ModuleEntry{Position: config.FlexInt(i + 1), Name: n,
 			Config: json.RawMessage(`{"size":[480,200],"padding_x":10,"padding_y":10}`)})
 	}
 	d, p, sys := &fakeDisplay{}, &fakePiSugar{}, &fakeSystem{}

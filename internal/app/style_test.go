@@ -40,7 +40,7 @@ func styledOptions(t *testing.T, theme string, styles ...string) *Options {
 		if st != "" {
 			cfg += `,"style":` + st
 		}
-		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: i + 1, Name: "Word", Config: json.RawMessage(cfg + "}")})
+		o.Settings.Modules = append(o.Settings.Modules, config.ModuleEntry{Position: config.FlexInt(i + 1), Name: "Word", Config: json.RawMessage(cfg + "}")})
 	}
 	return o
 }

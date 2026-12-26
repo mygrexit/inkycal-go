@@ -51,7 +51,7 @@ func (s *Settings) Dir() string { return s.dir }
 func (s *Settings) SetDir(dir string) { s.dir = dir }
 
 type ModuleEntry struct {
-	Position int             `json:"position"`
+	Position FlexInt         `json:"position"`
 	Name     string          `json:"name"`
 	Config   json.RawMessage `json:"config"`
 }
@@ -119,13 +119,12 @@ func Load(path string) (*Settings, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := decode(data, path)
+	s, badTheme, err := decode(data, path)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Theme.validate(); err != nil {
-		s.Warnings = append(s.Warnings, fmt.Sprintf("theme: %v – using the default look", err))
-		s.Theme = nil
+	if badTheme != nil {
+		s.Warnings = append(s.Warnings, fmt.Sprintf("theme: %v – using the default look", badTheme))
 	}
 	s.dir = filepath.Dir(path)
 	return s, nil
@@ -135,12 +134,12 @@ func Load(path string) (*Settings, error) {
 // Load it is strict: it rejects a broken theme and any tile that cannot be placed or has
 // a broken style, so the builder never saves one.
 func Parse(data []byte, name string) (*Settings, error) {
-	s, err := decode(data, name)
+	s, badTheme, err := decode(data, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Theme.validate(); err != nil {
-		return nil, problem.Mark(problem.Style, fmt.Errorf("theme: %w", err))
+	if badTheme != nil {
+		return nil, problem.Mark(problem.Style, fmt.Errorf("theme: %w", badTheme))
 	}
 	_, tiles, err := s.Tiles()
 	if err != nil {
@@ -158,11 +157,18 @@ func Parse(data []byte, name string) (*Settings, error) {
 }
 
 // decode reads settings.json content, fills in defaults and checks the page-wide keys.
-func decode(data []byte, name string) (*Settings, error) {
+// badTheme is why the theme was left out, for the caller to judge.
+func decode(data []byte, name string) (_ *Settings, badTheme, err error) {
 	var s Settings
-	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, problem.Mark(problem.BadSetting, fmt.Errorf("%s: %w", name, err))
+	type file struct {
+		*Settings
+		Theme json.RawMessage `json:"theme"` // decoded on its own: a wrong type in it must not fail the page
 	}
+	f := file{Settings: &s}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, nil, problem.Mark(problem.BadSetting, fmt.Errorf("%s: %w", name, err))
+	}
+	s.Theme, badTheme = decodeTheme(f.Theme)
 	if s.UpdateInterval <= 0 {
 		s.UpdateInterval = 60
 	}
@@ -173,16 +179,31 @@ func decode(data []byte, name string) (*Settings, error) {
 		s.CalibrationCycles = 3
 	}
 	if s.Orientation != 0 && s.Orientation != 180 {
-		return nil, fmt.Errorf("orientation must be 0 or 180, got %d", s.Orientation)
+		return nil, nil, fmt.Errorf("orientation must be 0 or 180, got %d", s.Orientation)
 	}
 	if s.Model == "" {
-		return nil, errors.New("model is missing") // page-wide: no tile advice fits
+		return nil, nil, errors.New("model is missing") // page-wide: no tile advice fits
 	}
 	if _, err := schedule.ParseTimes(s.UpdateTimes); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.SliceStable(s.Modules, func(i, j int) bool { return s.Modules[i].Position < s.Modules[j].Position })
-	return &s, nil
+	return &s, badTheme, nil
+}
+
+// decodeTheme reads and checks the page's look; raw is empty without one.
+func decodeTheme(raw json.RawMessage) (*Style, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var st *Style
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, err
+	}
+	if err := st.validate(); err != nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 // FindSettings returns explicit if set, else $INKYCAL_SETTINGS_PATH, else the first existing SearchPaths entry.
