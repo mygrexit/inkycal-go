@@ -3,7 +3,7 @@ package schedule
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,38 +35,23 @@ func NextWake(now time.Time, intervalMin int, minSleep time.Duration) time.Time 
 
 // CalibrationDue is true during a configured hour unless we already calibrated in that hour.
 func CalibrationDue(now time.Time, hours []int, last time.Time) bool {
-	inHour := false
-	for _, h := range hours {
-		if h == now.Hour() {
-			inHour = true
-			break
-		}
-	}
-	if !inHour {
-		return false
-	}
-	l := last.In(now.Location())
-	ly, lm, ld := l.Date()
-	ny, nm, nd := now.Date()
-	return !(ly == ny && lm == nm && ld == nd && l.Hour() == now.Hour())
+	last = last.In(now.Location())
+	done := last.Year() == now.Year() && last.YearDay() == now.YearDay() && last.Hour() == now.Hour()
+	return slices.Contains(hours, now.Hour()) && !done
 }
 
 // ParseTimes reads "HH:MM" wall-clock times into sorted, distinct minutes since midnight.
 func ParseTimes(list []string) ([]int, error) {
-	seen := map[int]bool{}
 	var out []int
 	for _, s := range list {
 		t, err := time.Parse("15:04", strings.TrimSpace(s))
 		if err != nil {
 			return nil, fmt.Errorf("update time %q: want HH:MM", s)
 		}
-		if m := t.Hour()*60 + t.Minute(); !seen[m] {
-			seen[m] = true
-			out = append(out, m)
-		}
+		out = append(out, t.Hour()*60+t.Minute())
 	}
-	sort.Ints(out)
-	return out, nil
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 // NextWakeAt returns the next of the given times of day (minutes since midnight, sorted)
