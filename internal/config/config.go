@@ -37,7 +37,7 @@ type Settings struct {
 	Grid                *layout.Grid  `json:"grid"`       // grid layouts: cells per module instead of stacking
 	ColourInk           string        `json:"colour_ink"` // "red" or "yellow": what the colour layer looks like (builder preview)
 	Theme               *Style        `json:"theme"`      // page look; modules may override it with "style"
-	VCOM                AnyText       `json:"vcom"`       // IT8951 panels: the voltage printed on the cable; "VCOM" works too
+	VCOM                AnyText       `json:"vcom"`       // IT8951 panels: the voltage printed on the cable
 	Modules             []ModuleEntry `json:"modules"`
 
 	// Warnings are problems Load worked around for the whole page (a broken theme).
@@ -177,13 +177,15 @@ func decode(data []byte, name string) (_ *Settings, badTheme, err error) {
 	var s Settings
 	type file struct {
 		*Settings
-		Theme json.RawMessage `json:"theme"` // decoded on its own: a wrong type in it must not fail the page
+		Theme     json.RawMessage `json:"theme"` // decoded on its own: a wrong type in it must not fail the page
+		UpperVCOM AnyText         `json:"VCOM"`  // older files; read when "vcom" is not there
 	}
 	f := file{Settings: &s}
 	data = bytes.TrimPrefix(data, []byte("\ufeff")) // Windows editors put a byte order mark first
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, nil, problem.Mark(problem.BadSetting, fmt.Errorf("%s: %w", name, err))
 	}
+	s.VCOM = cmp.Or(s.VCOM, f.UpperVCOM)
 	s.Theme, badTheme = decodeTheme(f.Theme)
 	if s.UpdateInterval <= 0 {
 		s.UpdateInterval = 60
