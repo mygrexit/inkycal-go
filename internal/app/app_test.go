@@ -429,6 +429,95 @@ func TestCalibrateForcesNextRefresh(t *testing.T) {
 	}
 }
 
+// brokenPanel is a panel that fails after it was cleared, or while it is.
+type brokenPanel struct {
+	*fakeDisplay
+	clearErr error
+	blank    bool // what one sees
+}
+
+func (d *brokenPanel) Clear(cycles int) error {
+	d.blank = true
+	d.fakeDisplay.Clear(cycles)
+	return d.clearErr
+}
+
+func (d *brokenPanel) Show(f render.Frame) error {
+	err := d.fakeDisplay.Show(f)
+	d.blank = d.blank && err != nil
+	return err
+}
+
+// A calibration wipes the panel. When it or the refresh after it fails, the next cycle draws
+// the page again although its content is the same.
+func TestFailedCalibrationIsRepairedByNextCycle(t *testing.T) {
+	busy := errors.New("epd: panel stays busy")
+	for name, fail := range map[string]func(*brokenPanel){
+		"clearing fails": func(d *brokenPanel) { d.clearErr = busy },
+		"showing fails":  func(d *brokenPanel) { d.err = busy },
+	} {
+		t.Run(name, func(t *testing.T) {
+			o, _, _, _ := testOptions(t, "Dot")
+			d := &brokenPanel{fakeDisplay: &fakeDisplay{}}
+			clk := &testClock{t: time.Date(2026, 10, 10, 11, 0, 20, 0, time.UTC)}
+			o.Display, o.Now, o.Settings.CalibrationHours = d, clk.now, []int{12}
+			cycle := func() error { _, err := RunCycle(t.Context(), o); clk.advance(time.Hour); return err }
+			if err := cycle(); err != nil {
+				t.Fatal(err)
+			}
+			fail(d)
+			if err := cycle(); !errors.Is(err, busy) {
+				t.Fatalf("12:00: %v", err)
+			}
+			d.err, d.clearErr = nil, nil
+			if err := cycle(); err != nil || d.blank {
+				t.Errorf("panel blank: %v, err %v", d.blank, err)
+			}
+			// The same for `inkycal --mode clear`.
+			fail(d)
+			Calibrate(o)
+			d.err, d.clearErr = nil, nil
+			if err := cycle(); err != nil || d.blank {
+				t.Errorf("after --mode clear: panel blank: %v, err %v", d.blank, err)
+			}
+		})
+	}
+}
+
+// A calibration takes minutes. A power cut during it leaves a white panel, which the state on
+// disk must already say.
+func TestCalibrationForgetsThePageBeforeClearing(t *testing.T) {
+	o, _, _, _ := testOptions(t, "Dot")
+	RunCycle(t.Context(), o)
+	hashDuring := func(calibrate func()) (hash string) {
+		o.Display = clearHook{&fakeDisplay{}, func() {
+			st, err := state.Load(o.StateDir)
+			if err != nil {
+				t.Error(err)
+			}
+			hash = st.LastHash
+		}}
+		hash = "no calibration"
+		calibrate()
+		return hash
+	}
+	o.Settings.CalibrationHours = []int{10}
+	if h := hashDuring(func() { RunCycle(t.Context(), o) }); h != "" {
+		t.Errorf("cycle: state holds the hash %q while the panel is cleared", h)
+	}
+	RunCycle(t.Context(), o)
+	if h := hashDuring(func() { Calibrate(o) }); h != "" {
+		t.Errorf("--mode clear: state holds the hash %q while the panel is cleared", h)
+	}
+}
+
+type clearHook struct {
+	*fakeDisplay
+	clearing func()
+}
+
+func (d clearHook) Clear(int) error { d.clearing(); return nil }
+
 func TestInfoTextRoundsBatteryWithImageHash(t *testing.T) {
 	now := time.Date(2026, 10, 10, 9, 5, 0, 0, time.UTC)
 	if got := infoText(now, true, nil, 87.4, true); got != "Battery: 80%" {

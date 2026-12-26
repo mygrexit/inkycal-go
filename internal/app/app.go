@@ -114,17 +114,17 @@ func (o *Options) sleep(ctx context.Context, wake time.Time) (powerOff bool, err
 	}
 }
 
-// Calibrate runs the panel's clean cycles and forgets the last frame hash, so the next cycle
-// redraws the (now white) panel even if the content did not change.
+// Calibrate runs the panel's clean cycles. It forgets the last frame hash first, so the next
+// cycle redraws the page even if its content did not change and the cleaning failed half-way.
 func Calibrate(o *Options) error {
+	st := o.loadState()
+	st.LastHash = ""
+	if err := state.Save(o.StateDir, st); err != nil {
+		slog.Warn("saving state failed", "err", err)
+	}
 	if err := o.Display.Clear(int(o.Settings.CalibrationCycles)); err != nil {
 		return err
 	}
-	st, err := state.Load(o.StateDir)
-	if err != nil {
-		st = state.State{}
-	}
-	st.LastHash = ""
 	st.LastCalibration = o.Now()
 	return state.Save(o.StateDir, st)
 }

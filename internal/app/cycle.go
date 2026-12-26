@@ -51,6 +51,11 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	if !c.res.Refreshed {
 		slog.Info("image unchanged, skipping refresh")
 	}
+	if clean > 0 {
+		// Clearing takes minutes and leaves a white panel if the power goes meanwhile.
+		c.saved.LastHash = ""
+		c.saveState()
+	}
 	refreshed := make(chan error, 1)
 	go func(refresh bool) {
 		if refresh {
@@ -65,7 +70,7 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	err = <-refreshed
 	c.res.Timings.Display = time.Since(c.start) - c.res.Timings.Modules - c.res.Timings.Render
 	c.renewAlarm(ctx)
-	c.save(frame, clean > 0, err)
+	c.remember(frame, clean > 0, err)
 	c.decidePower(ctx)
 	c.report()
 	return c.res, err
@@ -81,13 +86,17 @@ func begin(ctx context.Context, o *Options) *cycle {
 	}
 	c.now = o.Now().In(o.Loc)
 	c.res.Wake = nextWake(o.Settings, c.now)
-	saved, err := state.Load(o.StateDir)
+	c.saved = o.loadState()
+	return c
+}
+
+func (o *Options) loadState() state.State {
+	st, err := state.Load(o.StateDir)
 	if err != nil {
 		slog.Warn("state unreadable, starting fresh", "err", err)
-		saved = state.State{}
+		return state.State{}
 	}
-	c.saved = saved
-	return c
+	return st
 }
 
 // nextWake uses the fixed update_times when configured, else the update_interval grid.
@@ -213,9 +222,12 @@ func (c *cycle) decidePower(ctx context.Context) {
 	}
 }
 
-// save remembers what is on the panel now; shown is the refresh's error.
-func (c *cycle) save(frame render.Frame, calibrated bool, shown error) {
-	if shown == nil && c.res.Refreshed {
+// remember keeps what is on the panel now; shown is the refresh's error.
+func (c *cycle) remember(frame render.Frame, calibrated bool, shown error) {
+	switch {
+	case shown != nil:
+		c.saved.LastHash = "" // whatever the panel shows, it is no page
+	case c.res.Refreshed:
 		c.saved.LastHash = frame.Hash()
 		if calibrated {
 			c.saved.LastCalibration = c.now
@@ -226,6 +238,10 @@ func (c *cycle) save(frame render.Frame, calibrated bool, shown error) {
 	} else {
 		c.saved.Counter = 0
 	}
+	c.saveState()
+}
+
+func (c *cycle) saveState() {
 	if err := state.Save(c.StateDir, c.saved); err != nil {
 		slog.Warn("saving state failed", "err", err)
 	}
