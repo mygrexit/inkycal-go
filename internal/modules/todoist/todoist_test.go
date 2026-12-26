@@ -91,3 +91,20 @@ func TestTasksAreShownWithoutTheProjects(t *testing.T) {
 		}
 	}
 }
+
+// A key pasted with a space or a line break around it still works.
+func TestKeyIsSentTrimmed(t *testing.T) {
+	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
+			t.Errorf("Authorization = %q", got)
+		}
+		io.WriteString(w, `{"results":[]}`)
+	}))
+	m, err := Def.New(modulestest.Common(t, `{"size":[480,200],"fontsize":14}`), json.RawMessage(`{"api_key":" tok\n"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Generate(context.Background(), &modules.Env{Now: time.Now(), Loc: time.UTC, Fetch: fc}); err != nil {
+		t.Error(err)
+	}
+}

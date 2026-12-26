@@ -27,10 +27,11 @@ type rawConfig struct {
 }
 
 var Def = modules.Define(Meta, func(c config.Common, rc rawConfig) (modules.Module, error) {
-	if strings.TrimSpace(rc.APIKey) == "" {
+	token := strings.TrimSpace(rc.APIKey)
+	if token == "" {
 		return nil, modules.Missing("api_key")
 	}
-	m := &Module{common: c, token: rc.APIKey, filter: []string(rc.ProjectFilter), showPriority: true}
+	m := &Module{common: c, token: token, filter: []string(rc.ProjectFilter), showPriority: true}
 	if rc.ShowPriority != nil {
 		m.showPriority = bool(*rc.ShowPriority)
 	}
