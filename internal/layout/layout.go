@@ -33,7 +33,7 @@ func (g Grid) Validate(cells []Cell) error {
 		return fmt.Errorf("grid %dx%d: columns must be 1–48, rows 1–64", g.Columns, g.Rows)
 	}
 	for i, c := range cells {
-		if c[0] < 0 || c[1] < 0 || c[2] < 1 || c[3] < 1 || c[0]+c[2] > g.Columns || c[1]+c[3] > g.Rows {
+		if c[0] < 0 || c[1] < 0 || c[2] < 1 || c[3] < 1 || c[0] > g.Columns-c[2] || c[1] > g.Rows-c[3] {
 			return fmt.Errorf("module %d: cell %v is outside the %dx%d grid", i+1, c, g.Columns, g.Rows)
 		}
 		for j := range i {

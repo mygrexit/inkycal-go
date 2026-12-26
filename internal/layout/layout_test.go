@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -43,6 +44,8 @@ func TestValidate(t *testing.T) {
 		{[]Cell{{-1, 0, 2, 2}}, "outside"},
 		{[]Cell{{10, 0, 3, 2}}, "outside"},
 		{[]Cell{{0, 15, 1, 2}}, "outside"},
+		{[]Cell{{1, 0, math.MaxInt, 4}}, "outside"}, // the sum would overflow
+		{[]Cell{{0, 1, 4, math.MaxInt}}, "outside"},
 		{[]Cell{{0, 0, 6, 6}, {5, 5, 2, 2}}, "modules 1 and 2 overlap"},
 	}
 	for _, c := range cases {
