@@ -752,19 +752,27 @@ func TestRadioStaysOnWhenDeviceStaysOn(t *testing.T) {
 	}
 }
 
-// A cycle that fails after the panel was woken ahead of time must put it back to sleep:
-// otherwise it stays powered, its bus open, until the next wake.
-func TestRunCycleReleasesPreparedPanelOnError(t *testing.T) {
-	o, _, _, _ := testOptions(t, "Dot", "Dot")
+// A page that cannot be laid out must not cost the battery: the panel woken ahead of time goes
+// back to sleep (its bus would stay open until the next wake), the alarm is set and the device
+// powers off as usual.
+func TestUnusableGridStillSleeps(t *testing.T) {
+	o, _, p, _ := testOptions(t, "Dot", "Dot")
 	o.Settings.Grid = &layout.Grid{Columns: 0, Rows: 2} // a grid that holds no cell fails the page
 	o.Settings.Modules[0].Config = json.RawMessage(`{"cell":[0,0,1,1]}`)
 	d := &preparingDisplay{fakeDisplay: &fakeDisplay{}}
 	o.Display = d
-	if _, err := RunCycle(context.Background(), o); err == nil {
-		t.Fatal("want a grid error")
+	res, err := RunCycle(context.Background(), o)
+	if problem.Classify(err) != problem.Placement {
+		t.Fatalf("got %v, want a grid error", err)
 	}
 	if got := strings.Join(d.log, ","); got != "prepare,release" {
 		t.Errorf("driver calls %q, want prepare,release", got)
+	}
+	if want := time.Date(2026, 10, 10, 11, 0, 0, 0, time.UTC); !res.PowerOff || len(p.alarms) != 1 || !p.alarms[0].Equal(want) {
+		t.Errorf("power off %v, alarms %v, want %s", res.PowerOff, p.alarms, want)
+	}
+	if st, _ := state.Load(o.StateDir); st.Counter != 0 || st.LastHash != "" {
+		t.Errorf("state %+v of a cycle without a page", st)
 	}
 }
 

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -45,35 +46,22 @@ func RunCycle(ctx context.Context, o *Options) (Result, error) {
 	}
 	c.readClock(ctx) // after the wait: the network may have brought the time
 	frame, err := c.draw(ctx)
-	if err != nil {
+	if ctx.Err() != nil { // stopped: the page only says that the modules were
 		panel.release()
-		return c.res, err
+		return c.res, ctx.Err()
 	}
-	clean := c.cleanCycles()
-	c.res.Refreshed = clean > 0 || !bool(o.Settings.ImageHash) || frame.Hash() != c.saved.LastHash
-	if !c.res.Refreshed {
-		slog.Info("image unchanged, skipping refresh")
+	var todo refresh // without a page the panel only goes back to sleep
+	if err == nil {
+		todo = c.planRefresh(frame)
 	}
-	if clean > 0 {
-		// Clearing takes minutes and leaves a white panel if the power goes meanwhile.
-		c.saved.LastHash = ""
-		c.saveState()
-	}
-	refreshed := make(chan error, 1)
-	go func(refresh bool) {
-		if refresh {
-			refreshed <- panel.show(frame, clean)
-			return
-		}
-		panel.release()
-		refreshed <- nil
-	}(c.res.Refreshed)
+	shown := make(chan error, 1)
+	go func() { shown <- panel.do(todo) }()
 	c.setAlarm(ctx)
 	c.switchRadioOff(ctx)
-	err = <-refreshed
+	err = cmp.Or(err, <-shown)
 	c.res.Timings.Display = time.Since(c.start) - c.res.Timings.Modules - c.res.Timings.Render
 	c.renewAlarm(ctx)
-	c.remember(frame, clean > 0, err)
+	c.remember(todo, err)
 	c.decidePower(ctx)
 	c.report()
 	return c.res, err
@@ -132,10 +120,7 @@ func waitForNetwork(ctx context.Context, n Network) {
 // draw runs the modules and packs their page for the panel.
 func (c *cycle) draw(ctx context.Context) (render.Frame, error) {
 	page, err := Compose(ctx, c.composeOptions(), c.now)
-	if err == nil {
-		err = ctx.Err() // stopped: the page only says that the modules were
-	}
-	if err != nil {
+	if err := cmp.Or(err, ctx.Err()); err != nil {
 		return render.Frame{}, err
 	}
 	for i, m := range page.Modules {
@@ -152,13 +137,30 @@ func (c *cycle) draw(ctx context.Context) (render.Frame, error) {
 	return frame, err
 }
 
-// cleanCycles is how many calibration cycles are due before this refresh.
-func (c *cycle) cleanCycles() int {
-	s := c.Settings
-	if bool(s.DisableCalibration) || !schedule.CalibrationDue(c.now, s.CalibrationHours, c.saved.LastCalibration) {
-		return 0
+// refresh is what a cycle does with the panel; the zero value leaves the picture as it is.
+type refresh struct {
+	show  bool
+	frame render.Frame
+	clean int // calibration cycles before it
+}
+
+// planRefresh decides whether the panel needs the frame, and a calibration first.
+func (c *cycle) planRefresh(frame render.Frame) refresh {
+	s, r := c.Settings, refresh{frame: frame}
+	if !bool(s.DisableCalibration) && schedule.CalibrationDue(c.now, s.CalibrationHours, c.saved.LastCalibration) {
+		r.clean = int(s.CalibrationCycles)
 	}
-	return int(s.CalibrationCycles)
+	r.show = r.clean > 0 || !bool(s.ImageHash) || frame.Hash() != c.saved.LastHash
+	c.res.Refreshed = r.show
+	if !r.show {
+		slog.Info("image unchanged, skipping refresh")
+	}
+	if r.clean > 0 {
+		// Clearing takes minutes and leaves a white panel if the power goes meanwhile.
+		c.saved.LastHash = ""
+		c.saveState()
+	}
+	return r
 }
 
 // setAlarm programs the RTC for the next update.
@@ -231,18 +233,18 @@ func (c *cycle) decidePower(ctx context.Context) {
 	}
 }
 
-// remember keeps what is on the panel now; shown is the refresh's error.
-func (c *cycle) remember(frame render.Frame, calibrated bool, shown error) {
+// remember keeps what is on the panel now; err is why the page is not.
+func (c *cycle) remember(r refresh, err error) {
 	switch {
-	case shown != nil:
-		c.saved.LastHash = "" // whatever the panel shows, it is no page
-	case c.res.Refreshed:
-		c.saved.LastHash = frame.Hash()
-		if calibrated {
+	case err != nil:
+		c.saved.LastHash = "" // whatever the panel shows, the next page is drawn
+	case r.show:
+		c.saved.LastHash = r.frame.Hash()
+		if r.clean > 0 {
 			c.saved.LastCalibration = c.now
 		}
 	}
-	if len(c.res.ModuleErrors) == 0 {
+	if err == nil && len(c.res.ModuleErrors) == 0 {
 		c.saved.Counter++
 	} else {
 		c.saved.Counter = 0
@@ -289,15 +291,19 @@ func wake(d epd.Display) wakingPanel {
 	return p
 }
 
-// show refreshes the panel, after so many calibration cycles.
-func (p wakingPanel) show(f render.Frame, cleanCycles int) error {
+// do carries out the refresh, or puts the panel back to sleep when there is none.
+func (p wakingPanel) do(r refresh) error {
+	if !r.show {
+		p.release()
+		return nil
+	}
 	<-p.ready
-	if cleanCycles > 0 {
-		if err := p.Clear(cleanCycles); err != nil {
+	if r.clean > 0 {
+		if err := p.Clear(r.clean); err != nil {
 			return fmt.Errorf("calibration: %w", err)
 		}
 	}
-	return p.Show(f)
+	return p.Show(r.frame)
 }
 
 // release puts a panel woken ahead of time back to sleep when nothing is shown.
