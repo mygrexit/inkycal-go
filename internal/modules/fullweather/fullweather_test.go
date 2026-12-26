@@ -176,6 +176,22 @@ func sampleForecast(now time.Time) []forecast.Point {
 	return pts
 }
 
+// In Chile the clocks skip midnight on Sunday, 6 September 2026.
+func TestBuildViewAcrossADayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 9, 4, 6, 5, 0, 0, loc)
+	var got []string
+	for _, d := range buildView(settings{Lang: "en"}, forecast.Current{}, sampleForecast(now), nil, now).Days {
+		got = append(got, d.Date)
+	}
+	if want := "Sep 4, Sep 5, Sep 6, Sep 7, Sep 8"; strings.Join(got, ", ") != want {
+		t.Errorf("days %v, want %s", got, want)
+	}
+}
+
 func TestBuildView(t *testing.T) {
 	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)

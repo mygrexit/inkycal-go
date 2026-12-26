@@ -77,10 +77,7 @@ func joinSources(srcs []int, labels []string, lang string) string {
 	return strings.Join(names, "+")
 }
 
-func dateOnly(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
-}
+func dateOnly(t time.Time) time.Time { return timefmt.Day(t, 0) }
 
 // eventDays returns the sorted day numbers of (year, month) touched by an event.
 // End is exclusive (an all-day event ending at the next midnight marks one day)
@@ -93,7 +90,7 @@ func eventDays(events []ical.Event, year int, month time.Month, loc *time.Locati
 		if e.End.After(e.Start) {
 			last = e.End.In(loc).Add(-time.Nanosecond)
 		}
-		for d := dateOnly(start); !d.After(dateOnly(last)); d = d.AddDate(0, 0, 1) {
+		for d := dateOnly(start); !d.After(dateOnly(last)); d = timefmt.Day(d, 1) {
 			if d.Year() == year && d.Month() == month {
 				seen[d.Day()] = true
 			}
@@ -163,7 +160,7 @@ func buildEventRows(events []labeledEvent, now time.Time, dateFmt, timeFmt, lang
 	loc := now.Location()
 	horizon := now.AddDate(0, 0, 28)
 	todayStart := dateOnly(now)
-	tomorrow := todayStart.AddDate(0, 0, 1)
+	tomorrow := timefmt.Day(now, 1)
 	var upcoming []labeledEvent
 	for _, e := range events {
 		if e.End.After(now) && e.Start.Before(horizon) {

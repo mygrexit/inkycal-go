@@ -216,9 +216,8 @@ func buildView(s settings, cur forecast.Current, points []forecast.Point, uvi *f
 		}
 	}
 
-	y, mo, d := now.Date()
 	for i := range maxDays {
-		start := time.Date(y, mo, d+i, 0, 0, 0, 0, now.Location())
+		start := timefmt.Day(now, i)
 		var day []forecast.Point
 		for _, p := range points {
 			if forecast.SameDay(p.Time, start) && (i > 0 || p.Time.After(now.Add(-90*time.Minute))) {

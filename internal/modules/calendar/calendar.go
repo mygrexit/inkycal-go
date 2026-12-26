@@ -107,7 +107,7 @@ func (m *Module) drawGrid(c *render.Canvas, l layout, weeks [][7]int, now time.T
 	head := render.Style{Font: render.FontRegular, Size: l.Body * 4 / 5}
 	first := weekStartDate(now, m.weekStart)
 	for i := range 7 {
-		name := timefmt.Format(first.AddDate(0, 0, i), "ddd", lang)
+		name := timefmt.Format(timefmt.Day(first, i), "ddd", lang)
 		c.TextCenter(l.GridX+l.CellW*i+l.CellW/2, l.HeaderH-l.Body/2, name, head, render.InkBlack)
 	}
 	c.HLine(0, c.W-1, l.HeaderH-1, render.InkBlack)
@@ -149,11 +149,10 @@ func (m *Module) drawGrid(c *render.Canvas, l layout, weeks [][7]int, now time.T
 
 // dayName is "Today", "Tomorrow" or the formatted date of an event group.
 func dayName(day, now time.Time, formatted, lang string) string {
-	today := dateOnly(now)
 	switch dateOnly(day) {
-	case today:
+	case dateOnly(now):
 		return i18n.T(lang, "today")
-	case today.AddDate(0, 0, 1):
+	case timefmt.Day(now, 1):
 		return i18n.T(lang, "tomorrow")
 	}
 	return formatted

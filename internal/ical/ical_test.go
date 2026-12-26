@@ -336,3 +336,26 @@ END:VEVENT
 		}
 	}
 }
+
+// In Chile the clocks skip midnight on 6 September 2026: that day begins at 01:00.
+func TestParseDayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const daily = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20260904\nRRULE:FREQ=DAILY;UNTIL=20260907\nEXDATE;VALUE=DATE:20260905\nSUMMARY:Feria\nEND:VEVENT\n"
+	const single = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20260906\nDTEND;VALUE=DATE:20260907\nSUMMARY:Feriado\nEND:VEVENT\n"
+	const from6 = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20260906\nRRULE:FREQ=DAILY;UNTIL=20260908\nEXDATE;VALUE=DATE:20260907\nSUMMARY:Feria\nEND:VEVENT\n"
+	const timed = "BEGIN:VEVENT\nDTSTART:20260905T200000\nDTEND:20260905T210000\nRRULE:FREQ=DAILY;COUNT=3\nSUMMARY:Curso\nEND:VEVENT\n"
+	for name, c := range map[string]struct{ events, want string }{
+		"daily":           {daily, "4 Sep – 5 Sep Feria\n6 Sep – 7 Sep Feria\n7 Sep – 8 Sep Feria"},
+		"one day":         {single, "6 Sep – 7 Sep Feriado"},
+		"daily from then": {from6, "6 Sep – 7 Sep Feria\n8 Sep – 9 Sep Feria"},
+		"timed": {timed, "5 Sep 20:00 – 5 Sep 21:00 Curso\n6 Sep 20:00 – 6 Sep 21:00 Curso\n" +
+			"7 Sep 20:00 – 7 Sep 21:00 Curso"},
+	} {
+		if got := listed(t, c.events, time.Date(2026, 9, 1, 0, 0, 0, 0, loc), 14); got != c.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", name, got, c.want)
+		}
+	}
+}

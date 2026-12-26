@@ -1,4 +1,5 @@
-// Package timefmt formats times with Arrow (Python) tokens, as used in Inkycal's settings.json.
+// Package timefmt formats times with Arrow (Python) tokens, as used in Inkycal's settings.json,
+// and finds the start of a day.
 package timefmt
 
 import (

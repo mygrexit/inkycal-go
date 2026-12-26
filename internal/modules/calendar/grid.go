@@ -1,6 +1,10 @@
 package calendar
 
-import "time"
+import (
+	"time"
+
+	"inkycal/internal/timefmt"
+)
 
 // monthGrid mirrors Python's calendar.monthcalendar: weeks of 7 days, 0 = outside the month.
 func monthGrid(year int, month time.Month, weekStart time.Weekday) [][7]int {
@@ -27,8 +31,7 @@ func monthGrid(year int, month time.Month, weekStart time.Weekday) [][7]int {
 // weekStartDate returns midnight of the first day of now's week.
 func weekStartDate(now time.Time, weekStart time.Weekday) time.Time {
 	offset := (int(now.Weekday()) - int(weekStart) + 7) % 7
-	y, m, d := now.Date()
-	return time.Date(y, m, d-offset, 0, 0, 0, 0, now.Location())
+	return timefmt.Day(now, -offset)
 }
 
 // layout places the weekday header, the month grid and the event list.

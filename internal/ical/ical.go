@@ -24,6 +24,7 @@ import (
 
 	"inkycal/internal/fetch"
 	"inkycal/internal/problem"
+	"inkycal/internal/timefmt"
 )
 
 type Event struct {
@@ -50,11 +51,6 @@ func mapTZID(s string) *time.Location {
 		}
 	}
 	return time.Local
-}
-
-func midnight(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 }
 
 // prop is one content line: NAME;PARAM=VALUE:value.
@@ -125,8 +121,8 @@ var textUnescape = strings.NewReplacer(`\n`, " ", `\N`, " ", `\,`, ",", `\;`, ";
 func parseTime(v string, params map[string]string, loc *time.Location) (t time.Time, date bool, err error) {
 	v = strings.TrimSpace(v)
 	if params["VALUE"] == "DATE" || len(v) == 8 {
-		t, err = time.ParseInLocation("20060102", v, loc)
-		return t, true, err
+		t, err = time.ParseInLocation("20060102 15", v+" 12", loc) // noon, as midnight can be missing
+		return timefmt.Day(t, 0), true, err
 	}
 	if strings.HasSuffix(v, "Z") {
 		t, err = time.Parse("20060102T150405Z", v)
@@ -289,14 +285,16 @@ func (e *vevent) length() time.Duration {
 // wholeDays is true for dates and for times from midnight to midnight, as some programs
 // write all-day events.
 func (e *vevent) wholeDays() bool {
-	return e.allDay || e.hasEnd && e.end.After(e.start) && e.start.Equal(midnight(e.start)) && e.end.Equal(midnight(e.end))
+	return e.allDay || e.hasEnd && e.end.After(e.start) && startsDay(e.start) && startsDay(e.end)
 }
+
+func startsDay(t time.Time) bool { return t.Equal(timefmt.Day(t, 0)) }
 
 // endFor is the exclusive end of an occurrence starting at s; whole days stay whole across DST.
 func (e *vevent) endFor(s time.Time) time.Time {
 	if e.wholeDays() {
 		days := int((e.length() + 12*time.Hour) / (24 * time.Hour))
-		return s.AddDate(0, 0, max(days, 1))
+		return timefmt.Day(s, max(days, 1))
 	}
 	return s.Add(e.length())
 }
@@ -307,16 +305,27 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 	if e.rrule == "" && len(e.rdates) == 0 {
 		return []time.Time{e.start}, nil
 	}
+	// rrule-go loses the days that have no midnight because the clocks change then. So it
+	// gets what the series' clock shows as if it were UTC, which has all days.
+	loc, whole := e.start.Location(), e.wholeDays()
+	clock := func(t time.Time) time.Time {
+		t = t.In(loc)
+		if whole {
+			return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+		}
+		return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.UTC)
+	}
 	set := rrule.Set{}
 	if e.rrule != "" {
-		opt, err := rrule.StrToROptionInLocation(e.rrule, e.start.Location())
+		opt, err := rrule.StrToROptionInLocation(e.rrule, loc)
 		if err != nil {
 			return nil, err
 		}
-		opt.Dtstart = e.start
+		opt.Dtstart = clock(e.start)
 		if opt.Until.IsZero() {
 			opt.Until = to // rrule-go's own end is 292 years after DTSTART: too early for birthdays in 1604
 		}
+		opt.Until = clock(opt.Until)
 		r, err := rrule.NewRRule(*opt)
 		if err != nil {
 			return nil, err
@@ -325,14 +334,23 @@ func (e *vevent) occurrences(from, to time.Time) ([]time.Time, error) {
 			set.RRule(r)
 		}
 	}
-	set.RDate(e.start)
+	set.RDate(clock(e.start))
 	for _, t := range e.rdates {
-		set.RDate(t)
+		set.RDate(clock(t))
 	}
 	for _, t := range e.exdates {
-		set.ExDate(t)
+		set.ExDate(clock(t))
 	}
-	return set.Between(from.Add(-e.length()-time.Hour), to, true), nil // whole days can be an hour longer than length
+	from = from.Add(-e.length() - 2*time.Hour) // the clocks may have changed since the event began
+	starts := set.Between(clock(from), clock(to), true)
+	for i, s := range starts {
+		if whole {
+			starts[i] = timefmt.Day(time.Date(s.Year(), s.Month(), s.Day(), 12, 0, 0, 0, loc), 0)
+		} else {
+			starts[i] = time.Date(s.Year(), s.Month(), s.Day(), s.Hour(), s.Minute(), s.Second(), 0, loc)
+		}
+	}
+	return slices.CompactFunc(starts, time.Time.Equal), nil // 2:00 and 3:00 are one time when the clocks skip an hour
 }
 
 // canRepeat is false for an hourly, minutely or secondly rule whose interval never meets its
@@ -387,7 +405,7 @@ func Parse(r io.Reader, from, to time.Time, loc *time.Location) ([]Event, error)
 		en := e.endFor(s)
 		s, en = s.In(loc), en.In(loc)
 		allDay := e.allDay
-		if !allDay && en.After(s) && s.Equal(midnight(s)) && en.Equal(midnight(en)) {
+		if !allDay && en.After(s) && startsDay(s) && startsDay(en) {
 			allDay = true // same rule as Python's iCalendar.all_day
 		}
 		overlaps := s.Before(to) && (en.After(from) || (en.Equal(s) && !s.Before(from)))

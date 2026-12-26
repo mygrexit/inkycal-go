@@ -204,3 +204,15 @@ func TestLastListedDayHasItsEvents(t *testing.T) {
 		t.Error("an event on the third day changes nothing")
 	}
 }
+
+// In Chile the clocks skip midnight on Sunday, 6 September 2026.
+func TestDatesAcrossADayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := buildItems(time.Date(2026, 9, 5, 0, 0, 0, 0, loc), 3, nil, "ddd D", "en")
+	if items[0].title != "Sat 5" || items[1].title != "Sun 6" || items[2].title != "Mon 7" {
+		t.Errorf("dates %q %q %q, want Sat 5, Sun 6, Mon 7", items[0].title, items[1].title, items[2].title)
+	}
+}

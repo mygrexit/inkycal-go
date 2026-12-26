@@ -121,3 +121,20 @@ func TestSmallTileShowsATask(t *testing.T) {
 		t.Error("the first task is not shown")
 	}
 }
+
+// In Chile the clocks skip midnight on Sunday, 6 September 2026.
+func TestDueOnADayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := parseDue("2026-09-06", loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for day, want := range map[int]string{1: "Sun", 5: "tomorrow", 6: "today", 7: "overdue"} {
+		if got := dueLabel(d, time.Date(2026, 9, day, 9, 0, 0, 0, loc), "en"); got != want {
+			t.Errorf("on the %d: %q, want %q", day, got, want)
+		}
+	}
+}

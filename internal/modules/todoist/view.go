@@ -31,13 +31,11 @@ func parseDue(s string, loc *time.Location) (time.Time, error) {
 	if len(s) < len(time.DateOnly) {
 		return time.Time{}, fmt.Errorf("due date %q too short", s)
 	}
-	return time.ParseInLocation(time.DateOnly, s[:len(time.DateOnly)], loc)
+	t, err := time.ParseInLocation(time.DateTime, s[:len(time.DateOnly)]+" 12:00:00", loc) // noon, as midnight can be missing
+	return midnight(t), err
 }
 
-func midnight(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
-}
+func midnight(t time.Time) time.Time { return timefmt.Day(t, 0) }
 
 // dueLabel words a due date the way one would say it: overdue, today, tomorrow,
 // the weekday within the coming week, else the date.

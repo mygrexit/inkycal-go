@@ -55,7 +55,7 @@ type item struct {
 func buildItems(today time.Time, days int, events []ical.Event, dateFmt, lang string) []item {
 	var items []item
 	for i := range days {
-		d := today.AddDate(0, 0, i)
+		d := timefmt.Day(today, i)
 		items = append(items, item{isDate: true, title: timefmt.Format(d, dateFmt, lang), start: d})
 	}
 	for _, e := range events {
@@ -141,9 +141,8 @@ func (a *Agenda) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 	colW := (w - (cols-1)*gutter) / cols
 	days := (h / lh) * cols
 
-	y, m, d := env.Now.Date()
-	today := time.Date(y, m, d, 0, 0, 0, 0, env.Loc)
-	events, stale, err := ical.Load(ctx, env.Fetch, a.s.ICalURLs, a.s.ICalFiles, today, today.AddDate(0, 0, days), env.Loc)
+	today := timefmt.Day(env.Now.In(env.Loc), 0)
+	events, stale, err := ical.Load(ctx, env.Fetch, a.s.ICalURLs, a.s.ICalFiles, today, timefmt.Day(today, days), env.Loc)
 	if err != nil {
 		return nil, err
 	}

@@ -192,3 +192,21 @@ func TestMergeSourcesThreeCalendars(t *testing.T) {
 		}
 	}
 }
+
+// In Chile the clocks skip midnight on Sunday, 6 September 2026.
+func TestDaysAcrossADayWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(day, hour int) time.Time { return time.Date(2026, 9, day, hour, 0, 0, 0, loc) }
+	if got := eventDays([]ical.Event{{Start: at(4, 10), End: at(8, 12)}}, 2026, time.September, loc); !slices.Equal(got, []int{4, 5, 6, 7, 8}) {
+		t.Errorf("an event from the 4th to the 8th marks %v", got)
+	}
+	if got := weekStartDate(at(9, 9), time.Sunday); got.Day() != 6 {
+		t.Errorf("the week begins on %v, want the 6th", got)
+	}
+	if got := dayName(at(6, 9), at(5, 9), "", "en"); got != "Tomorrow" {
+		t.Errorf("the 6th is %q on the 5th", got)
+	}
+}

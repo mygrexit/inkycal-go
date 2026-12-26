@@ -299,8 +299,8 @@ func drawChart(c *render.Canvas, v view, x, y, w, h int, s float64) {
 			}
 		}
 	}
-	for d := startOfDay(t0); d.Before(t1); d = startOfDay(d.Add(26 * time.Hour)) {
-		a, b := d, startOfDay(d.Add(26*time.Hour))
+	for d := timefmt.Day(t0, 0); d.Before(t1); d = timefmt.Day(d, 1) {
+		a, b := d, timefmt.Day(d, 1)
 		if a.Before(t0) {
 			a = t0
 		}
@@ -354,11 +354,6 @@ func drawChart(c *render.Canvas, v view, x, y, w, h int, s float64) {
 			label(iMin, false)
 		}
 	}
-}
-
-func startOfDay(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 }
 
 func dotted(c *render.Canvas, x0, x1, y, step int) {
