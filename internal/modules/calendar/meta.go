@@ -7,8 +7,8 @@ var Meta = modules.Meta{
 	MinW: 150, MinH: 100,
 	Fields: []modules.Field{
 		{Key: "ical_urls", Label: "Calendar addresses", Kind: modules.KindURLList},
-		{Key: "ical_files", Label: "Calendar files", Kind: modules.KindTextList, Advanced: true},
-		{Key: "calendar_labels", Label: "Calendar labels", Help: "One short name per calendar, shown in red after the title", Kind: modules.KindTextList, Advanced: true},
+		{Key: "ical_files", Label: "Calendar files", Help: "Full paths of .ics files on the Pi", Kind: modules.KindTextList, Advanced: true},
+		{Key: "calendar_labels", Label: "Calendar labels", Help: "One short name per calendar, first the addresses, then the files. Shown in red after the title", Kind: modules.KindTextList, Advanced: true},
 		{Key: "dedupe_events", Label: "Merge identical events", Kind: modules.KindBool, Default: false, Advanced: true},
 		{Key: "show_events", Label: "List the coming events", Kind: modules.KindBool, Default: true},
 		{Key: "week_starts_on", Label: "Week starts on", Kind: modules.KindSelect, Options: []any{"Monday", "Sunday"}, Default: "Monday", Advanced: true},

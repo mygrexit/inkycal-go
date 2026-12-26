@@ -14,7 +14,7 @@ var Meta = modules.Meta{
 		forecast.APIKeyField,
 		{Key: "latitude", Label: "Latitude", Kind: modules.KindNumber, Required: true, Advanced: true},
 		{Key: "longitude", Label: "Longitude", Kind: modules.KindNumber, Required: true, Advanced: true},
-		{Key: "api_version", Label: "API", Help: "3.0 needs a One Call subscription (for the UV index)", Kind: modules.KindSelect, Options: []any{"2.5", "3.0"}, Default: "2.5", Advanced: true,
+		{Key: "api_version", Label: "OpenWeatherMap version", Help: "3.0 adds the UV index and needs a One Call subscription", Kind: modules.KindSelect, Options: []any{"2.5", "3.0"}, Default: "2.5", Advanced: true,
 			ShowIf: &modules.Cond{Key: "provider", Values: []any{forecast.OpenWeatherMap}}},
 		{Key: "temp_unit", Label: "Temperature", Kind: modules.KindSelect, Options: []any{"celsius", "fahrenheit"}, Default: "celsius",
 			Labels: map[string]string{"celsius": "°C", "fahrenheit": "°F"}},

@@ -1,5 +1,6 @@
-// Package weather ports inkycal_weather.py: current weather plus four forecasts, from
-// OpenWeatherMap or Open-Meteo (internal/forecast).
+// Package weather shows today's weather: date, conditions, high and low, wind, sun times and
+// a timeline until the evening, from OpenWeatherMap or Open-Meteo (internal/forecast). The
+// settings are those of inkycal_weather.py.
 package weather
 
 import (

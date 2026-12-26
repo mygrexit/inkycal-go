@@ -30,7 +30,6 @@ const (
 	hint5in83V2 = "The current version; a sticker on the back says V2."
 	hint7in5V2  = "The most common 7.5″ panel."
 	hint7in5HD  = "Sold as HD or V3."
-	hintIT8951  = "Driven by the IT8951 board."
 	hintFile    = "Writes the picture to a file, for trying things out."
 )
 
@@ -50,9 +49,9 @@ var models = []model{
 	{"epd_7_in_5_v2_colour", "Waveshare 7.5″ V2 (B)", 7.5, bwr, 800, 480, hint7in5V2, onHAT(newEPD7in5V2Colour)},
 	{"epd_7_in_5_v3", "Waveshare 7.5″ HD", 7.5, bw, 880, 528, hint7in5HD, onHAT(newEPD7in5V3)},
 	{"epd_7_in_5_v3_colour", "Waveshare 7.5″ HD (B)", 7.5, bwr, 880, 528, hint7in5HD, onHAT(newEPD7in5V3Colour)},
-	{"7_in_8", "Waveshare 7.8″ IT8951 HAT", 7.8, gray16, 1872, 1404, hintIT8951, onIT8951{}},
-	{"9_in_7", "Waveshare 9.7″ IT8951 HAT", 9.7, gray16, 1200, 825, hintIT8951, onIT8951{}},
-	{"10_in_3", "Waveshare 10.3″ IT8951 HAT", 10.3, gray16, 1872, 1404, hintIT8951, onIT8951{mirror: true}},
+	{"7_in_8", "Waveshare 7.8″ IT8951 HAT", 7.8, gray16, 1872, 1404, "", onIT8951{}},
+	{"9_in_7", "Waveshare 9.7″ IT8951 HAT", 9.7, gray16, 1200, 825, "", onIT8951{}},
+	{"10_in_3", "Waveshare 10.3″ IT8951 HAT", 10.3, gray16, 1872, 1404, "", onIT8951{mirror: true}},
 	{"epd_12_in_48", "Waveshare 12.48″", 12.48, bw, w12, h12, "", onHAT12(newEPD12in48)},
 	{"epd_12_in_48_colour", "Waveshare 12.48″ V1 (B)", 12.48, bwr, w12, h12, "Older colour version; the current one is V2.", onHAT12(newEPD12in48Colour)},
 	{"epd_12_in_48_colour_V2", "Waveshare 12.48″ V2", 12.48, bwr, w12, h12, "The current colour version; a sticker on the back says V2.", onHAT12(newEPD12in48V2)},
