@@ -1,6 +1,7 @@
 // Package forecast reads the weather a view draws, current conditions and 3-hour
 // forecast slots, from OpenWeatherMap or Open-Meteo into one model: metric units and
-// OpenWeatherMap icon codes. The Weather and Fullweather modules share it.
+// OpenWeatherMap icon codes. It also has what the Weather and Fullweather modules draw and
+// write alike: glyphs, units and the date.
 package forecast
 
 import (

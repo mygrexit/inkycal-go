@@ -3,7 +3,6 @@ package weather
 import (
 	"inkycal/internal/forecast"
 	"inkycal/internal/render"
-	"inkycal/internal/timefmt"
 )
 
 // drawDay lays out the today band like a tear-off calendar leaf: the day's date
@@ -28,13 +27,7 @@ func drawDay(c *render.Canvas, v dayView, lang string) {
 	}
 	u := func(f float64) int { return int(f * float64(h) / 250) } // design grid is 250 px tall
 
-	// Date block.
-	num := render.Style{Font: render.FontDisplay, Size: c.SizeForCap(render.FontDisplay, u(118))}
-	c.Text(-u(4), u(118), timefmt.Format(v.Date, "D", lang), num, render.InkColour)
-	weekday := render.Style{Font: render.FontDisplay, Size: u(38)}
-	c.Text(0, u(178), timefmt.Format(v.Date, "dddd", lang), weekday, render.InkBlack)
-	month := render.Style{Font: render.FontRegular, Size: u(27)}
-	c.Text(0, u(222), timefmt.Format(v.Date, "MMMM YYYY", lang), month, render.InkBlack)
+	forecast.DrawDate(c, 0, u, v.Date, lang)
 
 	// Weather block.
 	x0 := u(300)

@@ -86,18 +86,11 @@ func capStyle(c *render.Canvas, font render.FontID, capPx int) render.Style {
 	return render.Style{Font: font, Size: c.SizeForCap(font, max(capPx, 4))}
 }
 
-// drawHeader draws the tear-off date like the weather band, the current conditions
-// next to it and a column of details on the right.
+// drawHeader draws the tear-off date, the current conditions next to it and a column of
+// details on the right.
 func drawHeader(c *render.Canvas, v view, y0 int, s float64) {
 	u := func(f float64) int { return px(f, s) }
-	lang := v.Lang
-
-	num := capStyle(c, render.FontDisplay, u(118))
-	c.Text(-u(4), y0+u(118), timefmt.Format(v.Date, "D", lang), num, render.InkColour)
-	weekday := render.Style{Font: render.FontDisplay, Size: max(u(38), 6)}
-	c.Text(0, y0+u(178), timefmt.Format(v.Date, "dddd", lang), weekday, render.InkBlack)
-	month := render.Style{Font: render.FontRegular, Size: max(u(27), 6)}
-	c.Text(0, y0+u(222), timefmt.Format(v.Date, "MMMM YYYY", lang), month, render.InkBlack)
+	forecast.DrawDate(c, y0, u, v.Date, v.Lang)
 
 	// Details column, right-aligned block: wind, rain, humidity, UV.
 	colX := c.W - u(210)
