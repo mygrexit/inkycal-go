@@ -2,9 +2,6 @@ package epd
 
 import (
 	"fmt"
-	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -110,27 +107,5 @@ func TestClearCycles(t *testing.T) {
 	refreshes := strings.Count(strings.Join(bus.ops, " "), "C12")
 	if refreshes != 6 {
 		t.Errorf("expected 6 refreshes for 2 cycles, got %d", refreshes)
-	}
-}
-
-func TestPNGDisplay(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "preview.png")
-	d := NewPNG(path, 800, 480)
-	c := render.NewCanvas(480, 800, render.FontDefault, 14)
-	f, _ := render.Pack(c, 800, 480, 0)
-	if err := d.Show(f); err != nil {
-		t.Fatal(err)
-	}
-	fh, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer fh.Close()
-	img, err := png.Decode(fh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b := img.Bounds(); b.Dx() != 800 || b.Dy() != 480 {
-		t.Errorf("png size %v", b)
 	}
 }

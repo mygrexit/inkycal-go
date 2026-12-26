@@ -85,3 +85,25 @@ func TestImageFileClearEndsWhite(t *testing.T) {
 		t.Error("non image_file model accepted")
 	}
 }
+
+func TestPNGDisplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "preview.png")
+	d := NewPNG(path, 800, 480)
+	c := render.NewCanvas(480, 800, render.FontDefault, 14)
+	f, _ := render.Pack(c, 800, 480, 0)
+	if err := d.Show(f); err != nil {
+		t.Fatal(err)
+	}
+	fh, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fh.Close()
+	img, err := png.Decode(fh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 800 || b.Dy() != 480 {
+		t.Errorf("png size %v", b)
+	}
+}

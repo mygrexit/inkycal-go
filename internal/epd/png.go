@@ -12,6 +12,25 @@ import (
 	"inkycal/internal/render"
 )
 
+type pngDisplay struct {
+	path string
+	w, h int
+}
+
+// NewPNG returns a Display that writes each frame as PNG (as the panel shows it, landscape).
+func NewPNG(path string, w, h int) Display { return &pngDisplay{path: path, w: w, h: h} }
+
+func (p *pngDisplay) Size() (int, int) { return p.w, p.h }
+
+func (p *pngDisplay) Clear(int) error { return nil }
+
+func (p *pngDisplay) Show(f render.Frame) error {
+	if f.W != p.w || f.H != p.h {
+		return fmt.Errorf("frame %dx%d, display %dx%d", f.W, f.H, p.w, p.h)
+	}
+	return writePNG(p.path, f.Preview())
+}
+
 // Upstream's image_file and image_file_12_in_48 "drivers" (drivers/image_file*.py) show
 // nothing: getbuffer saves the image as getbuffer_image.png and display saves it again as
 // display_image.png, both in the working directory. The image is main.py's merged
@@ -47,7 +66,7 @@ func (d *ImageFile) Show(f render.Frame) error {
 	}
 	img := portraitImage(f)
 	for _, name := range []string{"getbuffer_image.png", "display_image.png"} {
-		if err := writePNGAtomic(filepath.Join(d.dir, name), img); err != nil {
+		if err := writePNG(filepath.Join(d.dir, name), img); err != nil {
 			return err
 		}
 	}
@@ -60,11 +79,8 @@ func (d *ImageFile) Show(f render.Frame) error {
 func (d *ImageFile) Clear(cycles int) error {
 	stride := (d.w + 7) / 8
 	black := render.Frame{W: d.w, H: d.h, Black: make([]byte, stride*d.h), Red: make([]byte, stride*d.h)}
-	white := render.Frame{W: d.w, H: d.h, Black: make([]byte, stride*d.h), Red: black.Red}
-	for i := range white.Black {
-		white.Black[i] = 0xFF
-	}
-	for i := 0; i < cycles; i++ {
+	white := render.Frame{W: d.w, H: d.h, Black: filled(stride*d.h, 0xFF), Red: black.Red}
+	for range cycles {
 		for _, f := range []render.Frame{black, white} {
 			if err := d.Show(f); err != nil {
 				return err
@@ -80,8 +96,8 @@ func (d *ImageFile) Clear(cycles int) error {
 func portraitImage(f render.Frame) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, f.H, f.W))
 	stride := (f.W + 7) / 8
-	for y := 0; y < f.W; y++ {
-		for x := 0; x < f.H; x++ {
+	for y := range f.W {
+		for x := range f.H {
 			dx, dy := y, f.H-1-x
 			idx, bit := dy*stride+dx/8, byte(0x80>>(dx%8))
 			c := color.NRGBA{255, 255, 255, 255}
@@ -97,7 +113,8 @@ func portraitImage(f render.Frame) *image.NRGBA {
 	return img
 }
 
-func writePNGAtomic(path string, img image.Image) error {
+// writePNG replaces the file at path in one step, so a viewer never sees half a picture.
+func writePNG(path string, img image.Image) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".image-*.png")
 	if err != nil {
 		return err
