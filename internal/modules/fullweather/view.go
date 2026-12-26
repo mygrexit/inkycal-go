@@ -219,16 +219,25 @@ func buildView(s settings, cur forecast.Current, points []forecast.Point, uvi *f
 	for i := range maxDays {
 		start := timefmt.Day(now, i)
 		var day []forecast.Point
+		rain := 0.0
 		for _, p := range points {
-			if forecast.SameDay(p.Time, start) && (i > 0 || p.Time.After(now.Add(-90*time.Minute))) {
+			if i == 0 && !p.Time.After(now.Add(-90*time.Minute)) {
+				continue
+			}
+			if forecast.SameDay(p.Time, start) {
 				day = append(day, p)
+			}
+			// Its rain fell in the three hours before it; their middle says on which day,
+			// so the slot at midnight counts for the evening.
+			if forecast.SameDay(p.Time.Add(-90*time.Minute), start) {
+				rain += p.Precip
 			}
 		}
 		if len(day) == 0 && i > 0 {
 			break
 		}
 		col := dayCol{Today: i == 0}
-		hi, lo, rain := math.Inf(-1), math.Inf(1), 0.0
+		hi, lo := math.Inf(-1), math.Inf(1)
 		if i == 0 {
 			hi, lo = cur.Temp, cur.Temp
 			col.Icon = forecast.DayIcon(points, cur.Icon, now)
@@ -238,7 +247,7 @@ func buildView(s settings, cur forecast.Current, points []forecast.Point, uvi *f
 			col.Label = timefmt.Format(start, "ddd", s.Lang)
 		}
 		for _, p := range day {
-			hi, lo, rain = math.Max(hi, p.Temp), math.Min(lo, p.Temp), rain+p.Precip
+			hi, lo = math.Max(hi, p.Temp), math.Min(lo, p.Temp)
 		}
 		col.Hi, col.Lo = s.deg(hi), s.deg(lo)
 		if de {

@@ -192,6 +192,29 @@ func TestBuildViewAcrossADayWithoutMidnight(t *testing.T) {
 	}
 }
 
+// A slot has the rain of the three hours before it, so the one at midnight belongs to
+// the evening. OpenWeatherMap's slots straddle midnight; there the larger part counts.
+func TestBuildViewRainOfTheEvening(t *testing.T) {
+	loc := testkit.Berlin(t)
+	now := time.Date(2026, 10, 13, 7, 0, 0, 0, loc)
+	for _, c := range []struct {
+		slot            time.Time
+		today, tomorrow string
+	}{
+		{time.Date(2026, 10, 13, 21, 0, 0, 0, loc), "6,0 mm", ""},
+		{time.Date(2026, 10, 14, 0, 0, 0, 0, loc), "6,0 mm", ""},
+		{time.Date(2026, 10, 14, 1, 0, 0, 0, loc), "6,0 mm", ""},
+		{time.Date(2026, 10, 14, 2, 0, 0, 0, loc), "", "6,0 mm"},
+		{time.Date(2026, 10, 14, 3, 0, 0, 0, loc), "", "6,0 mm"},
+	} {
+		points := []forecast.Point{{Time: c.slot, Precip: 6}, {Time: time.Date(2026, 10, 14, 12, 0, 0, 0, loc)}}
+		v := buildView(settings{Lang: "de"}, forecast.Current{}, points, nil, now)
+		if v.Days[0].Precip != c.today || v.Days[1].Precip != c.tomorrow {
+			t.Errorf("rain up to %s: today %q, tomorrow %q", c.slot.Format("2 Jan 15:04"), v.Days[0].Precip, v.Days[1].Precip)
+		}
+	}
+}
+
 func TestBuildView(t *testing.T) {
 	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
