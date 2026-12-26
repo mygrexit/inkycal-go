@@ -12,6 +12,7 @@ import (
 	"inkycal/internal/config"
 	"inkycal/internal/forecast"
 	"inkycal/internal/modules"
+	"inkycal/internal/problem"
 	"inkycal/internal/render"
 )
 
@@ -63,7 +64,7 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 		return nil, err
 	}
 	if len(r.Points) == 0 {
-		return nil, errors.New("forecast is empty")
+		return nil, problem.Mark(problem.BadResponse, errors.New("forecast is empty"))
 	}
 	env.Stale = env.Stale || r.Stale
 

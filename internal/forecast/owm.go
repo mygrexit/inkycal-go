@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/problem"
 )
 
 const (
@@ -114,7 +115,7 @@ func getCurrent(ctx context.Context, fc *fetch.Client, u string, loc *time.Locat
 		return Current{}, false, fmt.Errorf("current: %w", err)
 	}
 	if len(raw.Weather) == 0 {
-		return Current{}, false, errors.New("current: response has no weather entry")
+		return Current{}, false, problem.Mark(problem.BadResponse, errors.New("current: response has no weather entry"))
 	}
 	wind := raw.Wind.Speed
 	if raw.Wind.Gust != nil {

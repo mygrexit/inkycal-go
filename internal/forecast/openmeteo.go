@@ -10,6 +10,7 @@ import (
 
 	"inkycal/internal/fetch"
 	"inkycal/internal/i18n"
+	"inkycal/internal/problem"
 )
 
 const openMeteoURL = "https://api.open-meteo.com/v1/forecast"
@@ -72,7 +73,7 @@ func (o openMeteo) fetch(ctx context.Context, fc *fetch.Client, loc *time.Locati
 	h := r.Hourly
 	n := len(h.Time)
 	if n == 0 || len(h.Temp) < n || len(h.Code) < n || len(h.Precip) < n || len(h.Wind) < n || len(h.Gust) < n || len(h.IsDay) < n {
-		return Report{}, errors.New("Open-Meteo answer without hourly data")
+		return Report{}, problem.Mark(problem.BadResponse, errors.New("Open-Meteo answer without hourly data"))
 	}
 	out := Report{Stale: stale, Now: Current{
 		Icon:        wmoIcon(r.Current.Code, r.Current.IsDay == 1),

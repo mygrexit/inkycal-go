@@ -82,6 +82,26 @@ func TestOpenMeteoLeavesOutHoursWithoutValues(t *testing.T) {
 	}
 }
 
+// An answer without the weather in it gets the same advice as one that is not JSON.
+func TestAnswerWithoutWeatherIsABadResponse(t *testing.T) {
+	coords := Settings{Latitude: ptr(52.5), Longitude: ptr(13.4)}
+	withKey := coords
+	withKey.APIKey = "k"
+	for want, s := range map[string]Settings{
+		"Open-Meteo answer without hourly data":  coords,
+		"current: response has no weather entry": withKey,
+	} {
+		src, err := s.Source("en", Want{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = src.Fetch(t.Context(), fetchtest.Client(t, testkit.Answer(`{}`)), time.UTC)
+		if err == nil || err.Error() != want || problem.Classify(err) != problem.BadResponse {
+			t.Errorf("%v (kind %v), want %q as a bad response", err, problem.Classify(err), want)
+		}
+	}
+}
+
 // Fullweather asks for five days and the UV index, which Open-Meteo has for free.
 func TestOpenMeteoDaysAndUV(t *testing.T) {
 	loc := testkit.Berlin(t)

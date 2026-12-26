@@ -417,3 +417,17 @@ func TestGenerateWithOpenMeteo(t *testing.T) {
 		t.Error("current icon missing")
 	}
 }
+
+// Without a single forecast slot there is no chart and no day to draw.
+func TestEmptyForecastIsABadResponse(t *testing.T) {
+	now := time.Date(2026, 10, 13, 6, 5, 0, 0, testkit.Berlin(t))
+	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("04d", "", now, now), `{"list":[]}`)
+	m, err := Def.New(modulestest.Common(t, fullCommon), json.RawMessage(`{"api_key":"k","latitude":52.52,"longitude":13.41}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Generate(t.Context(), &modules.Env{Now: now, Loc: now.Location(), Fetch: fc})
+	if err == nil || err.Error() != "forecast is empty" || problem.Classify(err) != problem.BadResponse {
+		t.Errorf("%v (kind %v), want a bad response", err, problem.Classify(err))
+	}
+}
