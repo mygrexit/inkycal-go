@@ -4,6 +4,7 @@ package todoist
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -54,6 +55,10 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 		tasks, staleT, errT = fetchAll[task](ctx, env.Fetch, "tasks", m.token)
 	}()
 	wg.Wait()
+	if errP != nil && len(m.filter) == 0 {
+		slog.Warn("todoist: showing the tasks without the projects", "err", errP)
+		errP = nil
+	}
 	if err := errors.Join(errP, errT); err != nil {
 		return nil, err
 	}

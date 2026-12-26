@@ -59,8 +59,9 @@ func dueLabel(due, now time.Time, lang string) string {
 	return timefmt.Format(due, "D. MMM", lang)
 }
 
-// buildRows keeps the tasks of the selected projects and sorts them by urgency:
-// overdue, today, upcoming, undated; equal dates by priority (4 = highest).
+// buildRows keeps the tasks of the selected projects (all tasks if no project is known)
+// and sorts them by urgency: overdue, today, upcoming, undated; equal dates by priority
+// (4 = highest).
 func buildRows(projects []project, tasks []task, filter []string, showPriority bool, now time.Time, lang string) ([]row, error) {
 	keep := make(map[string]bool, len(projects))
 	for _, p := range projects {
@@ -80,7 +81,7 @@ func buildRows(projects []project, tasks []task, filter []string, showPriority b
 	}
 	var items []item
 	for _, t := range tasks {
-		if !keep[t.ProjectID] {
+		if len(keep) > 0 && !keep[t.ProjectID] {
 			continue
 		}
 		it := item{row: row{Name: t.Content, High: showPriority && t.Priority == 4}, priority: t.Priority}

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path"
 	"testing"
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/testkit"
@@ -57,5 +59,35 @@ func TestGenerate(t *testing.T) {
 	}
 	if !colour || !black {
 		t.Errorf("ink black=%v colour=%v, want both (project name red, task black)", black, colour)
+	}
+}
+
+// Only a filter needs the projects: without one the tasks are shown even if Todoist does
+// not answer for the projects.
+func TestTasksAreShownWithoutTheProjects(t *testing.T) {
+	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if path.Base(r.URL.Path) == "projects" {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		io.WriteString(w, `{"results":[{"content":"Milch kaufen","project_id":"p1","due":{"date":"2026-10-09"}}]}`)
+	}))
+	common := modulestest.Common(t, `{"size":[480,200],"fontsize":14}`)
+	for filter, wantErr := range map[string]bool{"": false, "Inbox": true} {
+		m, err := Def.New(common, json.RawMessage(`{"api_key":"tok","project_filter":"`+filter+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+		c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: time.UTC, Fetch: fc})
+		if (err != nil) != wantErr {
+			t.Errorf("filter %q: error %v", filter, err)
+		}
+		if err != nil {
+			continue
+		}
+		if _, red := modulestest.InkIn(c, 0, 0, c.W, c.H); !red {
+			t.Errorf("filter %q: the overdue task is not shown", filter)
+		}
 	}
 }
