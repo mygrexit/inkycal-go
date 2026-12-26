@@ -26,7 +26,8 @@ import (
 // Load reads an image from an http(s) URL or a local path.
 func Load(ctx context.Context, f *fetch.Client, src string) (img image.Image, stale bool, err error) {
 	var data []byte
-	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
+	lower := strings.ToLower(src) // phone keyboards write "Https://"
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
 		res, err := f.Get(ctx, src, nil)
 		if err != nil {
 			return nil, false, err

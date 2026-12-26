@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"inkycal/internal/fetch"
@@ -118,9 +119,11 @@ func TestLoadFromURLAndFile(t *testing.T) {
 	png.Encode(&buf, solid(3, 2, color.Black))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(buf.Bytes()) }))
 	defer srv.Close()
-	img, _, err := Load(context.Background(), fetch.New(""), srv.URL+"/x.png")
-	if err != nil || img.Bounds().Dx() != 3 {
-		t.Fatalf("url: %v %v", img, err)
+	for _, url := range []string{srv.URL, strings.Replace(srv.URL, "http:", "Http:", 1)} {
+		img, _, err := Load(context.Background(), fetch.New(""), url+"/x.png")
+		if err != nil || img.Bounds().Dx() != 3 {
+			t.Fatalf("%s: %v %v", url, img, err)
+		}
 	}
 	if _, _, err := Load(context.Background(), fetch.New(""), "/does/not/exist.png"); err == nil {
 		t.Error("missing file must fail")
