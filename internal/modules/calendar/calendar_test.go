@@ -143,3 +143,23 @@ func TestGenerateWithoutEventsSkipsFetch(t *testing.T) {
 		t.Error("today circle missing")
 	}
 }
+
+// The sentence for an empty list is longer than a narrow tile is wide.
+func TestNoEventsTextStaysOnTheTile(t *testing.T) {
+	loc := testkit.Berlin(t)
+	for w := Meta.MinW; w <= 240; w += 10 {
+		common := modulestest.Common(t, fmt.Sprintf(`{"size":[%d,300],"fontsize":12,"language":"de"}`, w))
+		m, err := Def.New(common, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := m.Generate(context.Background(), &modules.Env{Now: time.Date(2026, 10, 10, 9, 0, 0, 0, loc), Loc: loc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := computeLayout(w, 300, 12, true, 5)
+		if cut, _ := modulestest.InkIn(c, w-1, l.EventsY, w, c.H); cut {
+			t.Errorf("%d px wide: the text runs off the right edge", w)
+		}
+	}
+}

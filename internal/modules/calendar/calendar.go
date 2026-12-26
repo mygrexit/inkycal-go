@@ -177,8 +177,11 @@ func (m *Module) drawEvents(c *render.Canvas, l layout, now time.Time, events []
 	merged := mergeSources(events, m.labels, m.dedupe, lang)
 	rows := buildEventRows(merged, now, 200, dateFormat(m.dateFormat, m.weekdayPrefix), m.timeFormat, lang)
 	if len(rows) == 0 {
-		msg := i18n.T(lang, "no_events")
-		c.Text(inset, l.EventsY+rowH-(rowH-capH)/2, msg, body, render.InkBlack)
+		width := c.W - inset
+		lines := c.WrapStyle(i18n.T(lang, "no_events"), body, width, width)
+		for i, line := range c.Clip(lines, max(1, l.EventsH/rowH), body, width) {
+			c.Text(inset, l.EventsY+rowH-(rowH-capH)/2+i*rowH, line, body, render.InkBlack)
+		}
 		return
 	}
 
