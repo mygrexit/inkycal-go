@@ -72,12 +72,20 @@ export const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 
 let toastTimer = 0;
 
+const hideToast = () => ($("#toast").hidden = true);
+
 // toast says something for a few seconds at the bottom; action is an optional [label, fn].
 export function toast(text, action) {
   const box = $("#toast");
   clearTimeout(toastTimer);
-  const hide = () => (box.hidden = true);
-  box.replaceChildren(h("span", {}, text), ...(action ? [button(action[0], () => { hide(); action[1](); })] : []));
+  box.replaceChildren(h("span", {}, text), ...(action ? [button(action[0], () => { hideToast(); action[1](); })] : []));
   box.hidden = false;
-  toastTimer = setTimeout(hide, action ? 9000 : 5000);
+  toastTimer = setTimeout(hideToast, action ? 9000 : 5000);
+}
+
+// endOffer takes away a message with a button: after another edit "Undo" would undo that one.
+export function endOffer() {
+  if (!$("#toast button")) return;
+  $("#toast").replaceChildren();
+  hideToast();
 }

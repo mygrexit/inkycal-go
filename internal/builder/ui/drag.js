@@ -4,8 +4,8 @@
 import { $, h, calm, narrow, toast } from "./dom.js";
 import { arrange } from "./arrange.js";
 import { resizeCell } from "./grid.js";
-import { state, modules, cells, grid, page, minimums, spansFor, rectOf, select, putOn, commit, makeTile, append, wishFor, removeTile, titleOf, undo } from "./state.js";
-import { view, place, tileOf, render, arrangeOn, arrangeOff } from "./stage.js";
+import { state, modules, cells, grid, page, minimums, spansFor, rectOf, select, putOn, commit, makeTile, append, wishFor, titleOf } from "./state.js";
+import { view, place, tileOf, render, arrangeOn, arrangeOff, scrollTowards, remove } from "./stage.js";
 import { cut, drawSoon, isShown } from "./preview.js";
 
 const SLOP = 5; // pixels a press may wander and still be a click
@@ -182,8 +182,7 @@ export function liftTile(e, i, el) {
         const title = titleOf(modules()[i]);
         moving.back();
         settle(null);
-        removeTile(i);
-        toast(`${title} removed.`, ["Undo", undo]);
+        remove(i);
         return;
       }
       if (!moving.cell) moving.back();

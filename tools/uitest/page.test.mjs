@@ -164,3 +164,16 @@ test("a new page wakes once a day, in the form and after undo", async t => {
   await save();
   assert.deepEqual(saved().update_times, ["06:00"]);
 });
+
+test("Undo in a message takes back what the message says, or it is gone", async t => {
+  const { page } = await open(t, three());
+  await page.click(".tile");
+  await page.locator("#tile-bar").getByRole("button", { name: "Remove" }).click();
+  assert.match(await page.textContent("#toast"), /removed/);
+  await page.click("[data-module=Greek]");
+  assert.equal(await page.locator("#toast button").count(), 0, "Undo would now remove the new tile");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  assert.equal(await page.locator(".tile").count(), 3);
+});

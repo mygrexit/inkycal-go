@@ -3,8 +3,8 @@
 // At rest the page picture shows everything and the tiles are only outlines. While tiles
 // move (body.arranging) each one carries its own cut-out of the last preview, so it can
 // slide to its new place at once; the next preview takes over from there.
-import { $, h, icon, iconButton, narrow } from "./dom.js";
-import { state, modules, metaOf, titleOf, page, panel, grid, cells, rectOf, select, removeTile, duplicateTile, applyCells, roomAround, onChange } from "./state.js";
+import { $, h, icon, iconButton, narrow, toast } from "./dom.js";
+import { state, modules, metaOf, titleOf, page, panel, grid, cells, rectOf, select, removeTile, duplicateTile, applyCells, roomAround, undo, onChange } from "./state.js";
 import { cut, sample, isShown, onPreview, drawSoon } from "./preview.js";
 import { bestFree } from "./grid.js";
 import { question } from "./form.js";
@@ -60,6 +60,26 @@ export function setView(mode) {
     $(`#view-${v}`).setAttribute("aria-pressed", String(v === mode));
   }
   if (state.settings) render();
+}
+
+// scrollTowards moves a page larger than the window while the pointer of ev is at its edge.
+export function scrollTowards(ev) {
+  const stage = $("#stage"), r = stage.getBoundingClientRect(), EDGE = 48;
+  if (ev.clientX < r.left || ev.clientX > r.right) return false; // still over the gallery
+  const by = (at, from, to) => (at < from + EDGE ? -1 : at > to - EDGE ? 1 : 0) * 9;
+  const { scrollLeft, scrollTop } = stage;
+  stage.scrollBy(by(ev.clientX, r.left, r.right), by(ev.clientY, r.top, r.bottom));
+  return stage.scrollLeft !== scrollLeft || stage.scrollTop !== scrollTop;
+}
+
+// pan pulls the wall with the frame on it.
+function pan(e) {
+  const stage = $("#stage"), { scrollLeft, scrollTop } = stage;
+  if (e.pointerType === "touch") return; // scrolls by itself
+  const stop = new AbortController();
+  stage.setPointerCapture(e.pointerId);
+  stage.addEventListener("pointermove", ev => stage.scrollTo(scrollLeft + e.clientX - ev.clientX, scrollTop + e.clientY - ev.clientY), { signal: stop.signal });
+  stage.addEventListener("lostpointercapture", () => stop.abort(), { signal: stop.signal });
 }
 
 // ---------- tiles ----------
@@ -165,6 +185,13 @@ function renderFree() {
   if (cell) place(free, rectOf(cell));
 }
 
+// remove takes tile i off the page and offers it back.
+export function remove(i) {
+  const title = titleOf(modules()[i]);
+  removeTile(i);
+  toast(`${title} removed.`, ["Undo", undo]);
+}
+
 // ---------- the bar at the selected tile ----------
 
 function renderBar() {
@@ -183,7 +210,7 @@ function renderBar() {
       applyCells(next);
     }, { disabled: String(room) === String(m.config.cell) }),
     iconButton("copy", "Duplicate (Ctrl+D)", () => duplicateTile(i)),
-    iconButton("trash", "Remove (Del)", () => removeTile(i)),
+    iconButton("trash", "Remove (Del)", () => remove(i)),
   );
   if (focused) [...bar.children].find(b => b.title === focused)?.focus();
   // on the wall beside the tile when there is room, else above or below it
@@ -231,7 +258,9 @@ export function wireStage() {
   for (const v of VIEWS) $(`#view-${v}`).addEventListener("click", () => setView(v));
   $("#free").addEventListener("click", openGallery);
   $("#stage").addEventListener("pointerdown", e => {
-    if (!e.target.closest(".tile, #tile-bar, #free")) select(-1);
+    if (e.target.closest(".tile, #tile-bar, #free")) return;
+    select(-1);
+    pan(e);
   });
   new ResizeObserver(() => state.settings && !document.body.classList.contains("dragging") && render()).observe($("#stage"));
   setView(narrow() ? "wall" : view.mode);

@@ -1,14 +1,14 @@
 // inkycal builder: arrange the modules on the panel and see the page as the panel draws
 // it. This file starts it: loading, saving, the bar at the top, the keyboard.
-import { $, h, icon, toast } from "./dom.js";
+import { $, h, icon, toast, endOffer } from "./dom.js";
 import { api, token } from "./api.js";
-import { state, modules, metaOf, titleOf, panel, cells, spansFor, grid, canUndo, canRedo, undo, redo, select, removeTile, duplicateTile, step, resizeTo, toGrid, startOver, snapshot, isDirty, onChange } from "./state.js";
+import { state, modules, metaOf, titleOf, panel, cells, spansFor, grid, canUndo, canRedo, undo, redo, select, duplicateTile, step, resizeTo, toGrid, startOver, snapshot, isDirty, onChange } from "./state.js";
 import { resizeCell } from "./grid.js";
 import { normalize, question } from "./form.js";
 import { SCHEDULES, applySchedule } from "./wizard.js";
 import { loadFonts } from "./look.js";
 import { refreshData, onPreview } from "./preview.js";
-import { wireStage, setView, flash } from "./stage.js";
+import { wireStage, setView, flash, remove } from "./stage.js";
 import { wireGallery, loadPictures, add } from "./gallery.js";
 import { wireInspector, askFor } from "./inspector.js";
 import { openDisplays, inkDots } from "./displays.js";
@@ -127,9 +127,7 @@ function onKey(e) {
     else step(i, ...by);
   } else if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
-    const title = titleOf(modules()[i]);
-    removeTile(i);
-    toast(`${title} removed.`, ["Undo", undo]);
+    remove(i);
   }
 }
 
@@ -156,6 +154,7 @@ function wire() {
   for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
   setLight(localStorage.getItem("inkycal-light") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "evening" : "day"));
   onChange(renderTop);
+  onChange(what => what.kind === "edit" && endOffer());
   wireGallery();
   wireStage();
   wireInspector();
