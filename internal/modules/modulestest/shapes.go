@@ -1,15 +1,18 @@
 package modulestest
 
 import (
+	"bytes"
 	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"inkycal/internal/config"
 	"inkycal/internal/modules"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 // Shape is an inner tile size a module must lay out in.
@@ -32,11 +35,11 @@ func ShapesFor(m modules.Meta) []Shape {
 }
 
 // Shapes renders a module at every shape (gen builds and runs it for the given common
-// keys) and fails on errors, panics or a wrong canvas size. With INKYCAL_SHAPES_DIR set it
-// writes a PNG per shape for a look at the layouts.
+// keys) and fails on errors, panics, a wrong canvas size or another picture than the
+// one recorded (see Pictures).
 func Shapes(t *testing.T, m modules.Meta, gen func(c config.Common) (*render.Canvas, error)) {
 	t.Helper()
-	dir := os.Getenv("INKYCAL_SHAPES_DIR")
+	picture := Pictures(t)
 	for _, s := range ShapesFor(m) {
 		c := config.Common{Size: [2]int{s.W + 20, s.H + 20}, PaddingX: 10, PaddingY: 10,
 			FontSize: config.FlexInt(modules.AutoFontSize(s.W, s.H)), Language: "de"}
@@ -55,12 +58,44 @@ func Shapes(t *testing.T, m modules.Meta, gen func(c config.Common) (*render.Can
 		if cv.W != s.W || cv.H != s.H {
 			t.Errorf("%s %s: canvas %dx%d, want %dx%d", m.Name, s.Name, cv.W, cv.H, s.W, s.H)
 		}
-		if dir != "" {
-			f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%s.png", m.Name, s.Name)))
-			if err == nil {
-				png.Encode(f, cv.Preview())
-				f.Close()
-			}
-		}
+		picture(s.Name, cv)
 	}
+}
+
+// Pictures returns a function that takes the test's drawings. At the end of the test
+// they must be the ones recorded in testdata/pictures (testkit.Golden says how to record
+// a change that is meant to alter them); what counts is the ink a panel shows. With
+// INKYCAL_PREVIEW_DIR set each one is also written there as a PNG to look at.
+func Pictures(t *testing.T) func(name string, c *render.Canvas) {
+	t.Helper()
+	test := strings.ReplaceAll(t.Name(), "/", "-") // a test may draw several settings, one per subtest
+	var list strings.Builder
+	t.Cleanup(func() { testkit.Golden(t, "pictures/"+test+".txt", list.String()) })
+	return func(name string, c *render.Canvas) {
+		t.Helper()
+		f, err := render.Pack(c, c.W, c.H, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&list, "%s %dx%d %s\n", name, c.W, c.H, f.Hash())
+		SavePNG(t, test+"-"+name, c)
+	}
+}
+
+// SavePNG writes c as the panel shows it into $INKYCAL_PREVIEW_DIR, if that is set.
+func SavePNG(t *testing.T, name string, c *render.Canvas) {
+	t.Helper()
+	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
+	if dir == "" {
+		return
+	}
+	pkg, err := os.Getwd() // a test runs in its package's directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	var img bytes.Buffer
+	if err := png.Encode(&img, c.Preview()); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteFile(t, filepath.Join(dir, filepath.Base(pkg)+"-"+name+".png"), img.String())
 }

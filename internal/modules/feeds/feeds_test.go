@@ -4,15 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -201,37 +196,8 @@ func TestNewRequiresURLs(t *testing.T) {
 	}
 }
 
-// savePreview writes c as PNG (black, red, white) into $INKYCAL_PREVIEW_DIR.
-func savePreview(t *testing.T, name string, c *render.Canvas) {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			b, col := c.InkAt(x, y)
-			switch {
-			case b:
-				img.Set(x, y, color.Black)
-			case col:
-				img.Set(x, y, color.RGBA{R: 230, A: 255})
-			default:
-				img.Set(x, y, color.White)
-			}
-		}
-	}
-	f, err := os.Create(filepath.Join(os.Getenv("INKYCAL_PREVIEW_DIR"), name+".png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestPreview(t *testing.T) {
-	if os.Getenv("INKYCAL_PREVIEW_DIR") == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
 	items := []item{
 		{"Bahnstreik ab Donnerstag: Was Pendler jetzt wissen müssen", "Die GDL hat einen 48-stündigen Streik im Personen- und Güterverkehr angekündigt. Die Bahn will einen Notfahrplan anbieten, rechnet aber mit massiven Ausfällen im Fern- und Regionalverkehr.", "tagesschau.de"},
 		{"Herbstferien: Stau-Prognose für das Wochenende", "Der ADAC erwartet volle Autobahnen vor allem in Richtung Süden.", "ADAC"},
@@ -243,11 +209,11 @@ func TestPreview(t *testing.T) {
 	for _, size := range [][2]int{{904, 140}, {904, 600}} {
 		c := render.NewCanvas(size[0], size[1], render.FontDefault, 22)
 		draw(c, slices.Clone(items), 22, "de")
-		savePreview(t, fmt.Sprintf("feeds-%dx%d", size[0], size[1]), c)
+		picture(fmt.Sprintf("%dx%d", size[0], size[1]), c)
 	}
 	c := render.NewCanvas(440, 300, render.FontDefault, 20)
 	draw(c, items[:3], 20, "en")
-	savePreview(t, "feeds-440x300", c)
+	picture("440x300", c)
 }
 
 func TestEntryTagSpacing(t *testing.T) {

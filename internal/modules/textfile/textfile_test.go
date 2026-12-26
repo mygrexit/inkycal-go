@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,37 +17,6 @@ import (
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
 )
-
-// savePreview writes c as PNG (black, red, white) into $INKYCAL_PREVIEW_DIR.
-func savePreview(t *testing.T, name string, c *render.Canvas) {
-	t.Helper()
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		return
-	}
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			b, col := c.InkAt(x, y)
-			switch {
-			case b:
-				img.Set(x, y, color.Black)
-			case col:
-				img.Set(x, y, color.RGBA{R: 230, A: 255})
-			default:
-				img.Set(x, y, color.White)
-			}
-		}
-	}
-	f, err := os.Create(filepath.Join(dir, name+".png"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-}
 
 const sample = "# Wochenplan\n" +
 	"Diese Woche ist Laternenbasteln in der Kita, bitte eine leere Konservendose und Transparentpapier mitgeben.\n" +
@@ -189,14 +155,12 @@ func TestGenerateLocalAndRemote(t *testing.T) {
 	}
 }
 
-func TestPreview(t *testing.T) {
-	if os.Getenv("INKYCAL_PREVIEW_DIR") == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
 	long := sample + strings.Repeat("Noch eine Zeile mit etwas Text.\n", 20)
 	for _, size := range [][2]int{{904, 140}, {904, 600}} {
 		c := render.NewCanvas(size[0], size[1], render.FontRegular, 22)
 		draw(c, parse(long), 22, "de")
-		savePreview(t, fmt.Sprintf("textfile-%dx%d", size[0], size[1]), c)
+		picture(fmt.Sprintf("%dx%d", size[0], size[1]), c)
 	}
 }

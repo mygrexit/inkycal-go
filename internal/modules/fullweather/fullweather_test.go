@@ -4,21 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"io"
 	"math"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-	_ "time/tzdata"
 
 	"inkycal/internal/config"
 	"inkycal/internal/fetch"
@@ -29,6 +23,7 @@ import (
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 const fullCommon = `{"size":[984,1304],"padding_x":40,"padding_y":20,"fontsize":22,"language":"en"}`
@@ -182,7 +177,7 @@ func sampleForecast(now time.Time) []forecast.Point {
 }
 
 func TestBuildView(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	cur := forecast.Current{Icon: "10d", Description: "leichter Regen", Temp: 7.6, FeelsLike: 5.2, Humidity: 88,
 		WindMean: 3, WindMPS: 6, Sunrise: now.Add(2 * time.Hour), Sunset: now.Add(12 * time.Hour)}
@@ -282,7 +277,7 @@ func generate(t *testing.T, fc *fetch.Client, common, raw string, now time.Time)
 }
 
 func TestGenerate(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	var hits atomic.Int32
 	fc := serveOWM(t, now, &hits)
@@ -321,7 +316,7 @@ func TestGenerate(t *testing.T) {
 
 // Every supported shape draws something sensible and never panics.
 func TestDrawShapes(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 21, 40, 0, 0, loc) // late: today has few slots left
 	cur := forecast.Current{Icon: "01n", Description: "clear sky", Temp: 4, FeelsLike: 1, Humidity: 70, WindMean: 15, WindMPS: 22}
 	v := buildView(settings{Wind: windMPS, Gusts: true, Lang: "en", MinMax: true}, cur, sampleForecast(now), nil, now)
@@ -334,13 +329,9 @@ func TestDrawShapes(t *testing.T) {
 	}
 }
 
-// TestPreview writes PNGs for a visual check when INKYCAL_PREVIEW_DIR is set.
-func TestPreview(t *testing.T) {
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
-	loc := forecasttest.Berlin(t)
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	var hits atomic.Int32
 	fc := serveOWM(t, now, &hits)
@@ -352,38 +343,13 @@ func TestPreview(t *testing.T) {
 		{"mid", `{"size":[984,440],"padding_x":40,"padding_y":20,"fontsize":22,"language":"en"}`, `{"api_key":"k","latitude":52.52,"longitude":13.41,"temp_unit":"fahrenheit","wind_unit":"beaufort"}`},
 	}
 	for _, s := range shots {
-		c := generate(t, fc, s.common, s.raw, now)
-		writePNG(t, filepath.Join(dir, "fullweather-"+s.name+".png"), c)
-	}
-}
-
-func writePNG(t *testing.T, path string, c *render.Canvas) {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			col := color.RGBA{255, 255, 255, 255}
-			if b, r := c.InkAt(x, y); r {
-				col = color.RGBA{230, 0, 0, 255}
-			} else if b {
-				col = color.RGBA{0, 0, 0, 255}
-			}
-			img.Set(x, y, col)
-		}
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
+		picture(s.name, generate(t, fc, s.common, s.raw, now))
 	}
 }
 
 // Without an API key a tile reads Open-Meteo: five days, the UV index included.
 func TestGenerateWithOpenMeteo(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	body := forecasttest.OpenMeteo(time.Date(2026, 10, 13, 0, 0, 0, 0, loc), 5*24)
 	var query url.Values

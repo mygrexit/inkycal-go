@@ -4,20 +4,11 @@ import (
 	"slices"
 	"testing"
 	"time"
-	_ "time/tzdata"
 
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
-
-func berlin(t *testing.T) *time.Location {
-	t.Helper()
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return loc
-}
 
 var (
 	testProjects = []project{{ID: "p1", Name: "Inbox"}, {ID: "p2", Name: "Work"}}
@@ -32,7 +23,7 @@ var (
 )
 
 func TestBuildRows(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	rows, err := buildRows(testProjects, testTasks, nil, true, now, "de")
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +41,7 @@ func TestBuildRows(t *testing.T) {
 }
 
 func TestDueLabel(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	day := func(d int) time.Time { return time.Date(2026, 10, 10+d, 0, 0, 0, 0, now.Location()) }
 	for _, c := range []struct {
 		offset int
@@ -64,7 +55,7 @@ func TestDueLabel(t *testing.T) {
 }
 
 func TestBuildRowsWithoutPriority(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	rows, err := buildRows(testProjects, testTasks, nil, false, now, "de")
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +68,7 @@ func TestBuildRowsWithoutPriority(t *testing.T) {
 }
 
 func TestBuildRowsFilter(t *testing.T) {
-	now := time.Date(2026, 10, 10, 9, 0, 0, 0, berlin(t))
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, testkit.Berlin(t))
 	rows, err := buildRows(testProjects, testTasks, []string{"Work"}, true, now, "de")
 	if err != nil {
 		t.Fatal(err)

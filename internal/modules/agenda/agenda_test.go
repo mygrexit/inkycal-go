@@ -14,6 +14,7 @@ import (
 	"inkycal/internal/ical"
 	"inkycal/internal/modules"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 const ics = `BEGIN:VCALENDAR
@@ -36,16 +37,8 @@ END:VEVENT
 END:VCALENDAR
 `
 
-func berlin(t *testing.T) *time.Location {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip("no tzdata")
-	}
-	return loc
-}
-
 func TestBuildItemsOrder(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	today := time.Date(2026, 10, 10, 0, 0, 0, 0, loc)
 	events := []ical.Event{
 		{Title: "Started yesterday", Start: today.Add(-20 * time.Hour), End: today.Add(5 * time.Hour)},
@@ -111,7 +104,7 @@ func TestNewValidatesColumns(t *testing.T) {
 }
 
 func TestGenerate(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(ics))
 	}))

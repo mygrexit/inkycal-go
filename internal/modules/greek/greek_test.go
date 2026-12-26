@@ -11,6 +11,7 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func TestWordList(t *testing.T) {
@@ -44,7 +45,7 @@ func TestWordList(t *testing.T) {
 
 func TestPickIsStableForADayAndCycles(t *testing.T) {
 	ws := []word{{El: "a"}, {El: "b"}, {El: "c"}}
-	loc, _ := time.LoadLocation("Europe/Berlin")
+	loc := testkit.Berlin(t)
 	morning := time.Date(2026, 10, 13, 6, 0, 0, 0, loc)
 	noon := time.Date(2026, 10, 13, 12, 0, 0, 0, loc)
 	if pick(ws, morning) != pick(ws, noon) {
@@ -82,7 +83,7 @@ func TestGenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loc, _ := time.LoadLocation("Europe/Berlin")
+	loc := testkit.Berlin(t)
 	for d := range 3 {
 		now := time.Date(2026, 10, 13+d, 6, 0, 0, 0, loc)
 		c, err := m.Generate(context.Background(), &modules.Env{Now: now, Loc: loc})

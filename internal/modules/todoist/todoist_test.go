@@ -11,6 +11,7 @@ import (
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
+	"inkycal/internal/testkit"
 )
 
 func TestNewRequiresAPIKey(t *testing.T) {
@@ -21,7 +22,7 @@ func TestNewRequiresAPIKey(t *testing.T) {
 }
 
 func TestGenerate(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	serveTodoist(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

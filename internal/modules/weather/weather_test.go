@@ -15,6 +15,7 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func TestNewValidation(t *testing.T) {
@@ -42,7 +43,7 @@ func TestNewValidation(t *testing.T) {
 }
 
 func TestGenerate(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	list := fmt.Sprintf(`{"list":[{"dt":%d,"main":{"temp":3.0},"weather":[{"icon":"03d"}],"wind":{"speed":2}},{"dt":%d,"main":{"temp":4.3},"weather":[{"icon":"10d"}],"wind":{"speed":12}}]}`,
 		now.Add(3*time.Hour).Unix(), now.Add(6*time.Hour).Unix())
@@ -79,7 +80,7 @@ func TestGenerate(t *testing.T) {
 
 // Narrow or short bands scale the whole layout instead of overlapping or being rejected.
 func TestDrawDayFitsOtherShapes(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	v := buildDay(settings{Lang: "de"}, forecast.Current{Icon: "04d", Temp: 8, Sunrise: now, Sunset: now}, nil, now)
 
@@ -100,7 +101,7 @@ func TestDrawDayFitsOtherShapes(t *testing.T) {
 
 // Without an API key a new tile gets Open-Meteo and draws its band.
 func TestGenerateWithOpenMeteo(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	body := forecasttest.OpenMeteo(now.Truncate(time.Hour), 12)
 	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -13,10 +13,11 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func TestShapes(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	serveTodoist(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/projects":

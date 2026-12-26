@@ -16,6 +16,7 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 var testICS = strings.Join([]string{
@@ -84,7 +85,7 @@ func TestNewRejectsTinySize(t *testing.T) {
 }
 
 func TestGenerateWithEvents(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	icsURL, hits := serveICS(t)
 	common := modulestest.Common(t, `{"size":[480,400],"padding_x":10,"padding_y":10,"fontsize":14,"language":"en"}`)
@@ -123,7 +124,7 @@ func TestGenerateWithEvents(t *testing.T) {
 }
 
 func TestGenerateWithoutEventsSkipsFetch(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	icsURL, hits := serveICS(t)
 	common := modulestest.Common(t, `{"size":[480,400],"padding_x":10,"padding_y":10,"fontsize":14,"language":"de"}`)

@@ -4,13 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -275,21 +270,17 @@ func TestGenerate(t *testing.T) {
 	}
 }
 
-// TestPreview writes PNGs for a visual check when INKYCAL_PREVIEW_DIR is set.
-func TestPreview(t *testing.T) {
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
+func TestPictures(t *testing.T) {
+	picture := modulestest.Pictures(t)
 	chartServer(t)
 	for _, p := range []struct {
-		file, lang, tickers string
+		name, lang, tickers string
 		w, h                int
 	}{
-		{"stocks-904x140.png", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD", 904, 140},
-		{"stocks-904x600.png", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD, NOPE", 904, 600},
-		{"stocks-904x140-en.png", "en", "AAPL, TSLA, ^GDAXI", 904, 140},
-		{"stocks-400x200.png", "en", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X", 400, 200},
+		{"904x140", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD", 904, 140},
+		{"904x600", "de", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X, BTC-USD, NOPE", 904, 600},
+		{"904x140-en", "en", "AAPL, TSLA, ^GDAXI", 904, 140},
+		{"400x200", "en", "AAPL, TSLA, ^GDAXI, SAP.DE, EURUSD=X", 400, 200},
 	} {
 		c := modulestest.Common(t, fmt.Sprintf(`{"size":[%d,%d],"fontsize":22,"language":%q}`, p.w, p.h, p.lang))
 		m, err := Def.New(c, json.RawMessage(fmt.Sprintf(`{"tickers":%q}`, p.tickers)))
@@ -300,31 +291,7 @@ func TestPreview(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		writePNG(t, filepath.Join(dir, p.file), canvas)
-	}
-}
-
-func writePNG(t *testing.T, path string, c *render.Canvas) {
-	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, c.W, c.H))
-	for y := 0; y < c.H; y++ {
-		for x := 0; x < c.W; x++ {
-			col := color.RGBA{255, 255, 255, 255}
-			if b, r := c.InkAt(x, y); r {
-				col = color.RGBA{220, 0, 0, 255}
-			} else if b {
-				col = color.RGBA{0, 0, 0, 255}
-			}
-			img.Set(x, y, col)
-		}
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
+		picture(p.name, canvas)
 	}
 }
 

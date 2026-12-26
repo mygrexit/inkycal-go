@@ -21,8 +21,10 @@ import (
 	"inkycal/internal/config"
 	"inkycal/internal/fetch"
 	"inkycal/internal/modules"
+	"inkycal/internal/modules/modulestest"
 	"inkycal/internal/picture"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 func mustCommon(t *testing.T, w, h int) config.Common {
@@ -170,7 +172,7 @@ func TestServerURL(t *testing.T) {
 }
 
 func TestSlotWalksConsecutively(t *testing.T) {
-	loc, _ := time.LoadLocation("Europe/Berlin")
+	loc := testkit.Berlin(t)
 	at := func(d, h, m int) time.Time { return time.Date(2026, 10, d, h, m, 0, 0, loc) }
 	files := []string{"a", "b", "c", "d", "e"}
 	// Twice a day with interval 720: every update shows the next file, across midnight and DST (25 Oct).
@@ -336,38 +338,21 @@ func TestServerGenerateGetAndPost(t *testing.T) {
 	}
 }
 
-// TestPreview writes PNGs for a visual check when INKYCAL_PREVIEW_DIR is set.
-func TestPreview(t *testing.T) {
-	dir := os.Getenv("INKYCAL_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("INKYCAL_PREVIEW_DIR not set")
-	}
+func TestPictures(t *testing.T) {
+	check := modulestest.Pictures(t)
 	src := scene(1200, 800)
 	for _, tc := range []struct {
 		name string
 		w, h int
 		l    look
 	}{
-		{"image-904x140-bwr", 904, 140, look{palette: picture.BWR, dither: true, maxW: 100, maxH: 100}},
-		{"image-904x600-bwr", 904, 600, look{palette: picture.BWR, dither: true, maxW: 100, maxH: 100}},
-		{"image-904x600-bw", 904, 600, look{palette: picture.BW, dither: true, maxW: 100, maxH: 100}},
-		{"image-904x600-bwr-60pct-nodither", 904, 600, look{palette: picture.BWR, dither: false, maxW: 60, maxH: 60}},
+		{"904x140-bwr", 904, 140, look{palette: picture.BWR, dither: true, maxW: 100, maxH: 100}},
+		{"904x600-bwr", 904, 600, look{palette: picture.BWR, dither: true, maxW: 100, maxH: 100}},
+		{"904x600-bw", 904, 600, look{palette: picture.BW, dither: true, maxW: 100, maxH: 100}},
+		{"904x600-bwr-60pct-nodither", 904, 600, look{palette: picture.BWR, dither: false, maxW: 60, maxH: 60}},
 		{"slideshow-904x600-autoflip-vertical", 904, 600, look{palette: picture.BWR, dither: true, autoflip: true, orientation: "vertical", maxW: 100, maxH: 100}},
 	} {
-		c := tc.l.place(src, tc.w, tc.h, 22)
-		out := goimage.NewRGBA(goimage.Rect(0, 0, c.W, c.H))
-		for y := 0; y < c.H; y++ {
-			for x := 0; x < c.W; x++ {
-				col := color.RGBA{255, 255, 255, 255}
-				if b, r := c.InkAt(x, y); r {
-					col = color.RGBA{255, 0, 0, 255}
-				} else if b {
-					col = color.RGBA{0, 0, 0, 255}
-				}
-				out.SetRGBA(x, y, col)
-			}
-		}
-		writePNG(t, filepath.Join(dir, tc.name+".png"), out)
+		check(tc.name, tc.l.place(src, tc.w, tc.h, 22))
 	}
 }
 

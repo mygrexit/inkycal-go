@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"inkycal/internal/ical"
+	"inkycal/internal/testkit"
 )
 
 func TestEventDays(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	d := func(month time.Month, day, hour int) time.Time {
 		return time.Date(2026, month, day, hour, 0, 0, 0, loc)
 	}
@@ -30,7 +31,7 @@ func TestEventDays(t *testing.T) {
 }
 
 func TestBuildEventRows(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	at := func(month time.Month, day, hour int) time.Time {
 		return time.Date(2026, month, day, hour, 0, 0, 0, loc)
@@ -125,7 +126,7 @@ func TestBuildEventRowsCarriesLabel(t *testing.T) {
 }
 
 func TestBuildEventRowsGermanDayCountAndWeekdayPrefix(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 8, 0, 0, 0, loc)
 	ev := []labeledEvent{{Event: ical.Event{Title: "Urlaub", Start: time.Date(2026, 10, 24, 0, 0, 0, 0, loc), End: time.Date(2026, 10, 27, 0, 0, 0, 0, loc), AllDay: true}}}
 	rows := buildEventRows(ev, now, 5, dateFormat("DD. MMM", true), "HH:mm", "de")
@@ -138,7 +139,7 @@ func TestBuildEventRowsGermanDayCountAndWeekdayPrefix(t *testing.T) {
 }
 
 func TestReviewFixes(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 0, 0, 0, loc)
 	at := func(day, hour int) time.Time { return time.Date(2026, 10, day, hour, 0, 0, 0, loc) }
 	evs := []labeledEvent{
