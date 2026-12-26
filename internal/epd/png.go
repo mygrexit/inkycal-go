@@ -1,6 +1,7 @@
 package epd
 
 import (
+	"cmp"
 	"image"
 	"image/color"
 	"image/png"
@@ -108,7 +109,8 @@ func writePNG(path string, img image.Image) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if err := png.Encode(tmp, img); err != nil {
+	// CreateTemp's files are for their owner only, which is root on the device.
+	if err := cmp.Or(tmp.Chmod(0o644), png.Encode(tmp, img)); err != nil {
 		tmp.Close()
 		return err
 	}

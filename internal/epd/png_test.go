@@ -1,6 +1,7 @@
 package epd
 
 import (
+	"errors"
 	"image/color"
 	"image/png"
 	"os"
@@ -100,5 +101,24 @@ func TestPNGDisplay(t *testing.T) {
 	}
 	if b := img.Bounds(); b.Dx() != 800 || b.Dy() != 480 {
 		t.Errorf("png size %v", b)
+	}
+}
+
+// The service and the installer run as root; the pictures are for the user to look at.
+func TestPicturesAreReadableByOthers(t *testing.T) {
+	dir := t.TempDir()
+	f := plainFrame(modelOf(t, "epd_7_in_5_v2"), 0xFF, 0)
+	err := errors.Join(NewPNG(filepath.Join(dir, "preview.png"), 800, 480).Show(f), NewImageFile(dir, 800, 480).Show(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"preview.png", "getbuffer_image.png", "display_image.png"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Errorf("%s has mode %v", name, info.Mode())
+		}
 	}
 }
