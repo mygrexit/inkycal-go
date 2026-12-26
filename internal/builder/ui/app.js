@@ -1174,7 +1174,7 @@ function renderWizard() {
 
 function wizardNext() {
   if (STEPS[wiz.step] === "schedule") {
-    Object.assign(state.settings, applySchedule(state.settings, SCHEDULES.find(x => x.id === wiz.schedule)));
+    state.settings = applySchedule(state.settings, SCHEDULES.find(x => x.id === wiz.schedule)); // may drop update_times
     commit();
     $("#wizard").close();
     setStatus("ready — press Save to keep it", "dirty");
