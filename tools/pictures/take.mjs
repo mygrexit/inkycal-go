@@ -147,16 +147,6 @@ const pictures = {
       await close();
     }
   },
-  // the panel alone, as it hangs on the wall
-  async wall() {
-    for (const evening of [false, true]) {
-      const { tab, close } = await open({ evening, height: 1000 });
-      const b = await tab.locator("#frame").boundingBox();
-      for (const part of ["#view-bar", "#gallery", "#inspector", "#free"]) await tab.locator(part).evaluate(el => (el.style.visibility = "hidden"));
-      await shoot(tab, evening ? "wall-dark" : "wall", { x: b.x - 48, y: b.y - 24, width: b.width + 96, height: b.height + 72 });
-      await close();
-    }
-  },
   // the assistant on a new file, step by step
   async assistant() {
     const { tab, close } = await open({ page: false, width: 1100, height: 860 });
@@ -205,6 +195,7 @@ const pictures = {
     await tab.locator("#inspector .font.serif").click();
     await tab.waitForTimeout(1200);
     const b = await tab.locator("#frame").boundingBox();
+    await tab.locator("#view-bar").evaluate(el => (el.style.visibility = "hidden"));
     await shoot(tab, "looks", { x: b.x - 40, y: b.y - 6, width: b.width + 80, height: b.height + 40 });
     await close();
   },

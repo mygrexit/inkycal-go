@@ -1,250 +1,144 @@
+<div align="center">
+
 # inkycal-go
 
-**A Go rewrite of [Inkycal](https://github.com/aceinnolab/Inkycal), tuned for battery life. Personal proof of concept.**
+**[Inkycal](https://github.com/aceinnolab/Inkycal), the e-paper dashboard for your wall, rewritten in Go:<br>
+one small program, a page you arrange by drag and drop, and as little time awake as possible on battery.**
 
-> **The original author is king.** Inkycal is the work of [aceisace](https://github.com/aceisace) and the
-> [aceinnolab](https://github.com/aceinnolab) contributors. The ideas, the module set, the settings format and
-> years of work on e-paper drivers all come from there. This port took little effort of my own: it was
-> built almost entirely with agentic AI. I don't maintain it. If you use or like it, please
+[![ci](https://github.com/mygrexit/inkycal-go/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/mygrexit/inkycal-go/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/mygrexit/inkycal-go)](go.mod)
+[![License: GPL-3.0](https://img.shields.io/github/license/mygrexit/inkycal-go)](LICENSE)
+[![Based on Inkycal](https://img.shields.io/badge/based_on-aceinnolab%2FInkycal-a3262a)](https://github.com/aceinnolab/Inkycal)
+
+[Get started](#get-started) · [Builder](docs/builder.md) · [Modules](docs/modules.md) · [Displays](docs/displays.md) · [Battery](docs/battery.md) · [All docs](#documentation)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/builder-dark.webp">
+  <img src="docs/images/builder.webp" width="920" alt="The builder: a gallery of modules on the left, the framed e-paper page in the middle, the settings of the selected calendar on the right">
+</picture>
+
+</div>
+
+> [!IMPORTANT]
+> **Inkycal is the work of [aceisace](https://github.com/aceisace) and the
+> [aceinnolab contributors](https://github.com/aceinnolab/Inkycal/graphs/contributors).** The idea, the
+> modules, the settings format and years of work on e-paper drivers all come from there. This is a personal,
+> unofficial port of it. If you like what you see, please
 > **[sponsor the original project](https://github.com/sponsors/aceisace)**, which is actively maintained.
 
-<p align="center"><img src="docs/screenshot.png" width="480" alt="inkycal-go on a 12.48&quot; black/white/red panel"></p>
+## Highlights
 
-## What this is (and isn't)
+- **Arrange it like magnets on a fridge.** Drag a module from the gallery onto the page; the others make
+  room. What you see is drawn by the same code that draws the panel.
+- **Made for batteries.** The Pi wakes at the times you choose, loads everything in parallel, draws and
+  switches itself off. The author's frame was awake for about 70 seconds, 51 of them for the panel to draw.
+  [What was measured, and how it compares](docs/battery.md#measurements)
+- **Keeps your settings.** A `settings.json` from Inkycal or its
+  [web generator](https://inkycal.aceinnolab.com/ui) works as it is.
+- **Weather and calendars without an account.** Search your town, paste a calendar address, done.
+- **One file to install.** No Python, no packages to keep up to date.
+- **Says what is wrong in plain words,** on the panel and in the builder, and shows the last good data
+  while a service is down.
 
-- **What it is:** a rebuild of aceisace's Inkycal, ported to Go. Nothing here is a new invention. I took the original
-  code and design and only tried to squeeze more battery life out of it for **my own device**: a
-  Raspberry Pi Zero 2 W, a PiSugar 3 and a Waveshare 12.48" B/W/R V2. The rewrite was done *agentically*,
-  with an AI coding agent writing the code and me reviewing, testing on the hardware and making the calls.
-- **What it isn't:** a maintained product. I don't maintain this for anyone else: no support, no roadmap,
-  no guarantee it runs on your hardware. Issues and PRs may go unanswered. Feel free to fork it or take
-  ideas back to upstream.
-- **Why:** I wanted to find out how far wake time per update could drop on a battery-powered frame.
+<div align="center">
+<img src="docs/images/drag.webp" width="920" alt="A module is dragged from the gallery onto the page, the other tiles make room; then a tile is moved to the top and gets another look">
+</div>
 
-## Findings
+## Get started
 
-All values were measured on the real device. "Before" is my own Inkycal setup, which is a few months old
-and has my customisations. Newer Inkycal releases may already be faster. I still want to compare against
-the latest release.
+### Try it on your computer
 
-| | Python Inkycal (my setup) | inkycal-go | |
-|---|---|---|---|
-| Boot until the system is ready | 11.4 s | 10.6 s | |
-| Artificial `sleep 60` in the cron line | 60 s | 0 s | |
-| Program start (Python imports) | ~14 s | ~0 s | single static binary |
-| Fetching data (weather, 2 calendars, Todoist) | 21 s | 1.7 s | fetched in parallel |
-| Display refresh (12.48" colour) | 61 s | 51 s | hardware SPI |
-| Shutdown until power is cut | ~20 s | ~5 s | |
-| **Wake time per update** | **~178 s** | **~70 s** | **~60% less** |
+No Raspberry Pi and no display needed, only [Go](https://go.dev/dl/):
 
-To be fair, 60 s of the "before" number is the `sleep 60`. Without it, the result is still **~40% less**
-(~118 s → ~70 s). Most of what is left is the panel itself: the 12.48" colour panel needs 51 s to
-redraw, and software can't change that.
+```bash
+git clone https://github.com/mygrexit/inkycal-go && cd inkycal-go
+```
 
-What I learned along the way:
+```bash
+go run ./cmd/inkycal --mode builder --settings settings.json
+```
 
-- **The OS matters as much as the app.** A stock Raspberry Pi OS (Trixie) image took ~31 s until WiFi
-  was up, mostly because netplan made NetworkManager reload systemd three times. The fixes were
-  `systemd-networkd` + `wpa_supplicant`, no Bluetooth, no graphics stack, fewer services and no initramfs.
-  That brought it down to ~10 s. See [`deploy/tuning`](deploy/tuning). Each stage has a revert script and a
-  dead-man switch, so a bad network config can't lock you out.
-- **`pisugar-poweroff` is required.** Without it, the PiSugar never cuts power after shutdown, and then
-  the RTC alarm can't wake the Pi again.
-- **The 12.48" panel needs `dtoverlay=spi0-0cs`.** The panel drives its four chip selects over GPIO, and
-  the default SPI driver would occupy two of them.
-- **Calibration ("cleaning cycles") is expensive and optional.** On the 12.48" colour panel, 3 cycles take
-  7–8 minutes. Waveshare asks for a full refresh at least every 24 h and a sleeping panel in between, but
-  doesn't require cleaning cycles for full-refresh panels. I run with `calibration_hours: []`.
-- **Skipping unchanged frames helps only if you update often.** Every frame is hashed, and an identical
-  frame skips the 51 s refresh (~18 s wake). With one update a day, the date changes anyway.
+Open the address it prints. An assistant asks for your display, offers a few pages to start from and fills
+them with your town and your calendars. **Save** writes `settings.json`.
 
-## What's different from Inkycal
+### Put it on the wall
 
-**Rewrite**
+You need a Raspberry Pi with one of the [supported displays](docs/displays.md), and a PiSugar for a frame
+without a cable. Copy your `settings.json` to the SD card and run on the Pi:
 
-- **One static Go binary** (`CGO_ENABLED=0`, arm64/armv7/armv6) instead of Python + Pillow + driver libraries.
-- **Works with your existing `settings.json`, including files from the
-  [Inkycal web generator](https://inkycal.aceinnolab.com/ui).** Same model names, module names and keys; a
-  test loads a generator-style file with every module.
-- **Wakes at fixed times** with `update_times: ["06:00"]` via the PiSugar RTC, then powers off.
-- **Maintenance mode:** put a file named `inkycal-maintenance` (or `.txt`) on the SD card's boot partition
-  from any PC, or plug in USB power. The Pi then stays up for SSH instead of shutting down.
-- **A short hint on the panel when something fails,** for example a dead calendar URL or an invalid
-  Todoist token, instead of a blank module.
+```bash
+curl -fsSL https://raw.githubusercontent.com/mygrexit/inkycal-go/main/deploy/install.sh | sudo sh
+```
 
-**Redesign** (opinionated, built for my wall)
+**[The installation guide](docs/install.md)** goes through all of it, from an empty SD card to a frame that wakes
+up by itself, with the command for a PiSugar and the development build in case there is no stable release yet.
 
-- **Weather shows today only:** a tear-off-calendar style date, pictograms, high/low, sunrise/sunset, wind
-  as a three-step gauge and a timeline from the update hour to the evening.
-- **Calendar grid and event list share one layout.** Events are **grouped by day** (Today, Tomorrow,
-  `Do, 15. Okt` …), and today's events sit in a red frame.
-- **Todoist** is a two-column checklist sorted by urgency (overdue, today, upcoming).
-- **All other modules follow the same type scale, grid and colour rules:** Feeds, Jokes, TextToDisplay,
-  Stocks (with sparklines), Xkcd, Fullweather (chart and 5-day forecast) and the picture modules.
-- **New module `Greek`:** a Greek word of the day for kids, with a German or English translation and a
-  pictogram (366 words). It's a nice example of how small a module is.
-- **Red is used for meaning only:** today, urgent things, losses, calendar labels.
-- **Languages:** the modules' fixed words are English or German, following each module's `language`
-  (`de`, `de_DE` …). Other languages fall back to English; adding one is a block in
-  [`internal/i18n/i18n.go`](internal/i18n/i18n.go).
+## The builder
 
-**My calendar changes** (from my old Python fork, now part of this rewrite)
+Everything can be moved, pulled and tried out, and every step can be undone.
+[The guide](docs/builder.md) shows all of it.
 
-- **Merge several calendars into one list**, with `dedupe_events`. Identical events show up once.
-- **`calendar_labels`:** each event gets a red source label, e.g. `Alex`, `Sam` or `both` (`beide`) when it's
-  in both calendars.
-- **`weekday_prefix`:** abbreviated weekday before the date (`Sa, 25. Okt`).
-- **Time ranges** (`16:00–17:30`) instead of start times only. Timed events over several days name the
-  other day (`Mo 09:00–Do 18:00`), all-day ones their length (`Urlaub (3 Tage)`).
+<table>
+<tr>
+<td width="50%"><img src="docs/images/assistant-2-template.webp" alt="The assistant offers pages to start from"><br><b>Start from a finished page</b><br>The assistant asks for what is missing, and for nothing twice.</td>
+<td width="50%"><img src="docs/images/assistant-3-things.webp" alt="Searching for a town while the page fills up beside it"><br><b>Watch it fill up</b><br>Type your town, paste your calendar: the page beside it is the real one.</td>
+</tr>
+<tr>
+<td><img src="docs/images/looks.webp" alt="The same page with a red weather tile, a black tile and serif type"><br><b>Give it a look</b><br>Paper, ink and type for the whole page or a single tile, in the inks your panel has.</td>
+<td align="center"><img src="docs/images/phone-tile.webp" width="260" alt="The builder on a phone"><br><b>Works on the phone</b><br>Fix a typo from the sofa: start the builder on the Pi and open it from any device at home.</td>
+</tr>
+</table>
 
-Some of my changes went upstream earlier: [improved multi-day events (#282)](https://github.com/aceinnolab/Inkycal/pull/282),
-[optional calibration (#296)](https://github.com/aceinnolab/Inkycal/pull/296) and
-[#287](https://github.com/aceinnolab/Inkycal/pull/287).
+## Modules
 
-## Support matrix
+<table>
+<tr>
+<td align="center" width="33%"><a href="docs/modules.md#weather"><img src="internal/builder/ui/tiles/Weather.png" width="260" alt="Weather"><br>Weather</a></td>
+<td align="center" width="33%"><a href="docs/modules.md#weather-full"><img src="internal/builder/ui/tiles/Fullweather.png" width="260" alt="Weather (full)"><br>Weather (full)</a></td>
+<td align="center" width="33%"><a href="docs/modules.md#calendar"><img src="internal/builder/ui/tiles/Calendar.png" width="260" alt="Calendar"><br>Calendar</a></td>
+</tr>
+<tr>
+<td align="center"><a href="docs/modules.md#agenda"><img src="internal/builder/ui/tiles/Agenda.png" width="260" alt="Agenda"><br>Agenda</a></td>
+<td align="center"><a href="docs/modules.md#todoist"><img src="internal/builder/ui/tiles/Todoist.png" width="260" alt="Todoist"><br>Todoist</a></td>
+<td align="center"><a href="docs/modules.md#news-feeds"><img src="internal/builder/ui/tiles/Feeds.png" width="260" alt="News feeds"><br>News feeds</a></td>
+</tr>
+</table>
 
-**Displays.** Only one panel has ever run this code. All others are ported from upstream's drivers and
-are **untested on hardware**. Most of them are verified byte for byte instead: [`tools/epdtrace`](tools/epdtrace)
-runs the original Python driver against a fake SPI/GPIO layer, records every command and data byte it
-would send, and a Go test checks that our driver sends exactly the same. That catches porting mistakes,
-not wiring or timing problems. If you try one, please report back.
+Also: text and notes, stocks, jokes, xkcd, a Greek word of the day, single pictures, slideshows and pictures
+from a server. [All modules with every setting](docs/modules.md).
 
-| Model (`"model"` in settings.json) | Status |
+## Documentation
+
+| Page | What it is for |
 |---|---|
-| `epd_12_in_48_colour_V2` | ✅ tested on hardware (my panel), and byte-identical |
-| `epd_7_in_5`, `epd_7_in_5_colour`, `epd_7_in_5_v2`, `epd_7_in_5_v2_colour`, `epd_7_in_5_v3`, `epd_7_in_5_v3_colour` | 🔁 byte-identical, untested |
-| `epd_4_in_2`, `epd_4_in_2_colour`, `epd_5_in_83`, `epd_5_in_83_colour`, `epd_5_in_83_V2`, `epd5in83b_V2` | 🔁 byte-identical, untested |
-| `epd_13_in_3`, `epd_13_in_3_colour`, `epd_12_in_48`, `epd_12_in_48_colour` | 🔁 byte-identical, untested |
-| `7_in_8`, `9_in_7`, `10_in_3` (IT8951 HAT, greyscale) | ⚠️ ported by hand from upstream's C program, **not** byte-verified, untested |
-| `image_file`, `image_file_12_in_48` | writes the image to a file instead of a panel |
+| **[Use the builder](docs/builder.md)** | Arrange, fill and style your page |
+| **[Install it on a Raspberry Pi](docs/install.md)** | From an empty SD card to a running frame, updates, removal |
+| **[Run it on battery](docs/battery.md)** | What happens in a wake-up, how to get back in, how long it lasts, measurements |
+| **[When something is wrong](docs/troubleshooting.md)** | What the hints mean and what to do |
+| **[Come from Inkycal](docs/from-inkycal.md)** | What stays, what looks different, what is missing |
+| [Modules](docs/modules.md) · [Displays](docs/displays.md) · [settings.json](docs/settings.md) | Reference |
+| [Contributing](CONTRIBUTING.md) | How the code is built, tested and released |
 
-**Modules.** Weather, Fullweather, Calendar, Agenda, Feeds, Todoist, Jokes, TextToDisplay, Stocks, Xkcd,
-Inkyimage, Slideshow, Inkyserver, plus Greek. Not ported: Webshot (needs a full browser on the Pi) and
-Tindie.
+## Status
 
-## Installation
+A personal proof of concept, built to find out how far the wake time of a battery-powered frame can drop, and
+written almost entirely with an AI coding agent. It runs on one frame: a Raspberry Pi Zero 2 W with a
+PiSugar 3 and a Waveshare 12.48″ B/W/R V2. The drivers of most other displays send the same bytes as the
+original ones, but nobody has tried them on hardware yet.
 
-You need a Raspberry Pi with a supported panel, optionally a PiSugar 2/3 for battery mode
-(tested: Pi Zero 2 W + PiSugar 3).
+There is no support, no roadmap and no promise that it runs on yours. For something that is looked after, use
+[Inkycal](https://github.com/aceinnolab/Inkycal). Fork this one, or take ideas back to the original.
 
-1. **Flash Raspberry Pi OS Lite** with [Raspberry Pi Imager](https://www.raspberrypi.com/software/). In the
-   Imager's settings, set hostname, user, WiFi and enable SSH.
-2. **Create `settings.json`** with the [Inkycal web generator](https://inkycal.aceinnolab.com/ui) and copy
-   it onto the SD card's boot partition (the `bootfs` drive on Windows/Mac).
-3. **Boot the Pi, log in via SSH and run:**
+## Credits
 
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/mygrexit/inkycal-go/main/deploy/install.sh | sudo sh
-   ```
-
-   It downloads the binary for your Pi, enables SPI, installs the service, stops an old Python Inkycal,
-   renders a test image and starts. With a PiSugar it is detected automatically (force it with
-   `sudo sh -s -- --pisugar`); then it also installs `pisugar-server` and `pisugar-poweroff` and switches
-   on battery mode, unless your `settings.json` already says whether to (`--pisugar` and `--no-pisugar`
-   overrule it).
-4. **Battery mode only:** the installer leaves a safety file so the Pi stays on while you check the panel.
-   When everything looks right: `sudo rm /boot/firmware/inkycal-maintenance`.
-
-Optional keys on top of upstream's:
-
-```json
-"update_times": ["06:00"],
-"calibration_hours": [],
-"dividers": true
-```
-
-**Development build:** the newest, not yet released state lives on the `dev` branch and the
-pre-release "dev-build". Switch to it with
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/mygrexit/inkycal-go/dev/deploy/install.sh | sudo sh -s -- --dev
-```
-
-and back to the stable release by running the normal install command again (without `--dev`).
-Your settings.json stays as it is.
-
-Logs: `journalctl -u inkycal-go -f`. Way back in after going live: put an empty file `inkycal-maintenance`
-on the boot partition from any PC, or plug USB power into the PiSugar.
-
-### Grid layout (optional)
-
-Modules can sit side by side. Give every module a `cell`, `[column, row, column span, row span]`
-counted from 0, and optionally the grid size (default 12 × 16):
-
-```json
-"grid": {"columns": 12, "rows": 16},
-"modules": [
-  {"position": 1, "name": "Weather",  "config": {"cell": [0, 0, 12, 4], …}},
-  {"position": 2, "name": "Calendar", "config": {"cell": [0, 4, 8, 12], …}},
-  {"position": 3, "name": "Todoist",  "config": {"cell": [8, 4, 4, 12], …}}
-]
-```
-
-The grid covers the panel above the info line. Either every module has a cell or none (then they
-stack as in upstream). On a grid `size` is ignored; keep it for upstream Inkycal.
-
-### Builder
-
-A visual editor for settings.json, built into the same binary:
-
-```bash
-inkycal --mode builder --settings settings.json            # on your computer
-inkycal --mode builder --listen 0.0.0.0:8080               # on the Pi (keep it on USB power)
-```
-
-It prints an address with an access token (the same one every time). On a new settings file an
-assistant asks for your display (by name, size and colours), offers templates, lists what still
-needs connecting and lets you pick when to update, with a rough battery estimate.
-
-Drag modules onto the grid, resize them, edit their settings, and watch a live preview rendered by
-the same code that draws the panel, either in e-paper tones or as exact panel pixels. Essentials
-come first, the rest sits under "More options"; errors are explained in plain words. On a phone the
-builder becomes one column with move and size buttons. Saving writes settings.json and keeps the
-previous version as `settings.json.bak`.
-
-What works without an account:
-
-- **Weather** uses Open-Meteo by default (search your town). Settings with an OpenWeatherMap
-  `api_key` keep using it.
-- **Text & notes** takes text typed in the builder, a web address or a file, optionally one line
-  per day.
-- **Calendars** come with help on where to find the secret iCal address (Google, Apple, Outlook,
-  Nextcloud, waste collection) and a test button.
-
-### Themes and tile styles
-
-`"theme"` sets the look of the whole page; `"style"` in a module's config overrides it for that
-tile. Both take the same keys:
-
-```json
-"theme": {"font": "serif", "scale": 1.1, "colors": {"accent": "colour"}},
-"modules": [{"name": "Greek", "config": {"style": {"colors": {"paper": "black", "ink": "white"}}, …}}]
-```
-
-- `font`: `sans` (default), `serif`, `mono`, or `custom` with `custom_fonts` per role
-  (`text`, `strong`, `bold`, `display`) pointing to `.ttf`/`.otf` files next to settings.json.
-  Characters a custom font lacks (umlauts, Greek, …) come from the default font.
-- `scale`: text size factor, 0.5 to 2.
-- `colors`: `paper`, `ink` and `accent`, each `white`, `black` or `colour`. Only the inks the
-  panel has are possible: on a black/white panel `colour` prints black. `"colour_ink": "yellow"`
-  tells the builder preview that your colour layer is yellow.
-
-Serif and Mono are Noto fonts (SIL OFL), included in the binary.
-
-### Build from source
-
-```bash
-make test
-make build-arm64                     # or build-armv7 / build-armv6
-make deploy PI=pi@<pi-address> ARCH=arm64
-```
-
-[`deploy/image/build-image.sh`](deploy/image) builds a ready-to-flash image with WiFi, SSH key, PiSugar and
-the service preconfigured. More details are in [`deploy/README.md`](deploy/README.md), measurements in
-[`deploy/MESSUNGEN.md`](deploy/MESSUNGEN.md) and boot tuning in [`deploy/tuning`](deploy/tuning). These
-docs are in German.
+| Who | What for |
+|---|---|
+| [Inkycal](https://github.com/aceinnolab/Inkycal) by [aceisace](https://github.com/aceisace) and contributors | The original: idea, modules, settings format, display drivers. Its history is part of this repository. |
+| [Waveshare](https://github.com/waveshareteam/e-Paper) | Reference drivers of the displays |
+| [PiSugar](https://github.com/PiSugar/pisugar-power-manager-rs) | Battery, alarm clock and power-off |
+| [Open-Meteo](https://open-meteo.com/) | Weather data without an account ([CC BY 4.0](https://open-meteo.com/en/licence)) and the search for places |
+| [Noto](https://fonts.google.com/noto), [Weather Icons](https://erikflowers.github.io/weather-icons/) by Erik Flowers, [Material Icons](https://fonts.google.com/icons) | Type and pictograms, [licences](internal/render/fonts/README.md) |
 
 ## License
 
-GPL-3.0, like the original, from which the settings format and parts of the logic are derived. The display
-drivers follow upstream's and Waveshare's reference implementations.
+[GPL-3.0](LICENSE), like the original.
