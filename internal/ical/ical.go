@@ -33,22 +33,6 @@ type Event struct {
 	Source     int // index of the calendar it came from: URLs first, then files
 }
 
-// windowsZones maps Outlook/Exchange TZIDs to IANA names.
-var windowsZones = map[string]string{
-	"W. Europe Standard Time":        "Europe/Berlin",
-	"Central Europe Standard Time":   "Europe/Budapest",
-	"Central European Standard Time": "Europe/Warsaw",
-	"Romance Standard Time":          "Europe/Paris",
-	"GMT Standard Time":              "Europe/London",
-	"E. Europe Standard Time":        "Europe/Chisinau",
-	"FLE Standard Time":              "Europe/Kiev",
-	"Eastern Standard Time":          "America/New_York",
-	"Central Standard Time":          "America/Chicago",
-	"Mountain Standard Time":         "America/Denver",
-	"Pacific Standard Time":          "America/Los_Angeles",
-	"UTC":                            "UTC",
-}
-
 // mapTZID resolves a TZID: quotes are stripped (RFC 5545 allows quoted values), Windows names are
 // mapped, IANA names are loaded (also with a "/mozilla.org/…/Europe/Berlin" style prefix), and
 // anything else (e.g. Outlook's "Customized Time Zone") is taken as the device's local zone.

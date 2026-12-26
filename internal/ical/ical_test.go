@@ -278,3 +278,28 @@ END:VEVENT
 		t.Errorf("the series goes on: got %q, want %q", got, want)
 	}
 }
+
+// Outlook writes the organiser's Windows zone; the invitation shows in the zone of the panel.
+func TestParseWindowsZones(t *testing.T) {
+	loc := testkit.Berlin(t)
+	for zone, want := range map[string]string{
+		"India Standard Time":       "06:00",
+		"Turkey Standard Time":      "08:30",
+		"GTB Standard Time":         "08:30",
+		"GMT Standard Time":         "10:30",
+		"Greenwich Standard Time":   "11:30",
+		"US Mountain Standard Time": "18:30",
+		"UTC":                       "11:30",
+	} {
+		events := "BEGIN:VEVENT\nDTSTART;TZID=" + zone + ":20261012T093000\nSUMMARY:Call\nEND:VEVENT\n"
+		day := time.Date(2026, 10, 12, 0, 0, 0, 0, loc)
+		if got := listed(t, events, day, 1); !strings.HasPrefix(got, "12 Oct "+want) {
+			t.Errorf("09:30 %s: %q, want %s", zone, got, want)
+		}
+	}
+	for zone, name := range windowsZones {
+		if _, err := time.LoadLocation(name); err != nil {
+			t.Errorf("%s: %v", zone, err)
+		}
+	}
+}
