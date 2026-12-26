@@ -68,12 +68,13 @@ func NeedsFlip(w, h int, orientation string) bool {
 }
 
 // Rotate90 turns img counter-clockwise by 90°, like PIL's rotate(90, expand=True).
-func Rotate90(img image.Image) *image.RGBA {
+func Rotate90(img *image.RGBA) *image.RGBA {
 	b := img.Bounds()
-	out := image.NewRGBA(image.Rect(0, 0, b.Dy(), b.Dx()))
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			out.Set(y, b.Dx()-1-x, img.At(b.Min.X+x, b.Min.Y+y))
+	w, h := b.Dx(), b.Dy()
+	out := image.NewRGBA(image.Rect(0, 0, h, w))
+	for y := range h {
+		for x := range w {
+			out.SetRGBA(y, w-1-x, img.RGBAAt(b.Min.X+x, b.Min.Y+y))
 		}
 	}
 	return out
@@ -131,9 +132,10 @@ func (p Palette) entries() []entry {
 	return es
 }
 
-// Draw maps img to the palette and sets it on c with its top-left corner at (x, y).
+// Draw maps img (opaque, see Flatten) to the palette and sets it on c with its top-left
+// corner at (x, y).
 // With dither, quantisation errors are spread to the neighbours (Floyd–Steinberg).
-func Draw(c *render.Canvas, img image.Image, x, y int, p Palette, dither bool) {
+func Draw(c *render.Canvas, img *image.RGBA, x, y int, p Palette, dither bool) {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	pal := p.entries()
@@ -141,8 +143,8 @@ func Draw(c *render.Canvas, img image.Image, x, y int, p Palette, dither bool) {
 	cur, next := make([][3]float64, w+2), make([][3]float64, w+2)
 	for py := range h {
 		for px := range w {
-			r16, g16, b16, _ := img.At(b.Min.X+px, b.Min.Y+py).RGBA()
-			v := [3]float64{float64(r16>>8) + cur[px+1][0], float64(g16>>8) + cur[px+1][1], float64(b16>>8) + cur[px+1][2]}
+			at := img.RGBAAt(b.Min.X+px, b.Min.Y+py)
+			v := [3]float64{float64(at.R) + cur[px+1][0], float64(at.G) + cur[px+1][1], float64(at.B) + cur[px+1][2]}
 			best, bestD := pal[0], -1.0
 			for _, e := range pal {
 				dr, dg, db := v[0]-e.r, v[1]-e.g, v[2]-e.b
@@ -165,8 +167,6 @@ func Draw(c *render.Canvas, img image.Image, x, y int, p Palette, dither bool) {
 			}
 		}
 		cur, next = next, cur
-		for i := range next {
-			next[i] = [3]float64{}
-		}
+		clear(next)
 	}
 }

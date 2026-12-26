@@ -110,7 +110,7 @@ func (l look) place(img goimage.Image, w, h int, fontSize int) *render.Canvas {
 	// Scale first: rotating and flattening a camera-sized photo would cost
 	// seconds and ~100 MB on a Pi Zero; at module size it is nothing.
 	bw, bh := box(w, h, l.maxW, l.maxH)
-	var fit goimage.Image
+	var fit *goimage.RGBA
 	if flip {
 		fit = picture.Rotate90(picture.Fit(img, bh, bw))
 	} else {
