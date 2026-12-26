@@ -1,7 +1,7 @@
 // The look of the page (its theme) or of one tile (its style): colours, font, text size.
 import { h, button, toast } from "./dom.js";
 import { api } from "./api.js";
-import { state, panelInks, commit } from "./state.js";
+import { state, panelInks, commit, touched } from "./state.js";
 import { fieldInput } from "./fields.js";
 import { PAPER, INK, inkTone } from "./paper.js";
 import { presetsFor, inkOptions, effective, matchPreset, cleanStyle, fontChoice, applyFont } from "./style.js";
@@ -16,14 +16,14 @@ export function inkCss(ink) {
 }
 
 // editing returns set(fn): it hands fn a copy of owner[key], stores what comes back
-// without its empty parts and commits.
+// without its empty parts and commits, or calls done.
 function editing(owner, key) {
-  return fn => {
+  return (fn, done = commit) => {
     const now = owner[key] || {};
     const next = cleanStyle(fn({ ...now, colors: { ...(now.colors || {}) } }));
     if (next) owner[key] = next;
     else delete owner[key];
-    commit();
+    done();
   };
 }
 
@@ -63,10 +63,14 @@ export function lookEditor(owner, key, parent) {
 
   const pct = Math.round((own.scale || eff.scale || 1) * 100);
   const size = h("output", {}, `${pct} %`);
-  const store = v => set(st => ({ ...st, scale: v === 1 && !isTile ? 0 : v }));
+  const store = (percent, done) => set(st => ({ ...st, scale: percent === 100 && !isTile ? 0 : percent / 100 }), done);
   box.append(h("label", { class: "field" }, h("span", {}, "Text size", size),
     h("input", { type: "range", min: "50", max: "200", step: "5", value: String(pct), data: { key: "scale" },
-      oninput: e => (size.textContent = `${e.target.value} %`), onchange: e => store(Number(e.target.value) / 100) })));
+      oninput: e => {
+        size.textContent = `${e.target.value} %`;
+        store(Number(e.target.value), () => touched({ live: true }));
+      },
+      onchange: e => store(Number(e.target.value)) })));
 
   const fine = h("details", { class: "fine", data: { fold: `fine-${key}` } }, h("summary", {}, "Fine-tune"));
   fine.append(h("div", { class: "row" }, [["paper", "Paper"], ["ink", "Text"], ["accent", "Accent"]].map(([part, label]) =>

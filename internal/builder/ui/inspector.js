@@ -1,10 +1,11 @@
 // The settings on the right: of the selected tile, or of the page when none is.
-import { $, h, button, icon, iconButton, narrow } from "./dom.js";
+import { $, h, button, icon, iconButton, narrow, onNarrow } from "./dom.js";
 import { state, modules, metaOf, titleOf, grid, cells, page, panel, commit, touched, select, reflow, spansFor, innerSize, resizeTo, step, onChange } from "./state.js";
 import { onPreview } from "./preview.js";
 import { nudge } from "./grid.js";
 import { autoFontOf } from "./tile.js";
-import { flag, missing, partition, question } from "./form.js";
+import { flag, missing, partition, question, unprintable } from "./form.js";
+import { effective } from "./style.js";
 import { fieldInput, placeInput, calendarHelp, checkCalendar } from "./fields.js";
 import { lookEditor } from "./look.js";
 import { ORIENTATIONS, panelName } from "./panels.js";
@@ -39,9 +40,25 @@ export function moduleField(f, values) {
       commit({ typing: leaving });
     }, lang);
   }
+  if (f.kind === "multiline") return writing(f, values);
   if (f.key !== "ical_urls") return fieldInput(f, values[f.key], edits(values, f.key), lang);
   const el = fieldInput({ ...f, check: checkCalendar, placeholder: "https://…/basic.ics" }, values[f.key], edits(values, f.key), lang);
   el.append(calendarHelp());
+  return el;
+}
+
+// writing is a text field that says which letters the panel cannot draw. An uploaded font may
+// have them.
+function writing(f, values) {
+  const note = h("p", { class: "err" }, "The panel has no emoji and only Latin, Greek and Cyrillic letters. The others show as empty boxes.");
+  const check = () => (note.hidden = !unprintable(values[f.key]) || (effective(state.settings.theme, values.style).font || "").startsWith("fonts/"));
+  const change = edits(values, f.key);
+  const el = fieldInput(f, values[f.key], (...args) => {
+    change(...args);
+    check();
+  });
+  check();
+  el.append(note);
   return el;
 }
 
@@ -66,7 +83,7 @@ function render() {
   const top = same ? box.scrollTop : 0;
   inspected = id;
   followers = [];
-  box.replaceChildren(...(modules()[state.selected] ? tileSettings(state.selected) : pageSettings()));
+  box.replaceChildren(...(modules()[state.selected] ? tileSettings(state.selected) : pageSettings()).filter(Boolean));
   for (const d of box.querySelectorAll("details[data-fold]")) if (open.includes(d.dataset.fold)) d.open = true;
   box.scrollTop = top;
   if (key) box.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
@@ -146,7 +163,8 @@ function moves(i) {
     return { taller: [c, r, cs, rs + 1], wider: [c, r, cs + 1, rs] }[action] || nudge(grid(), cells(), mins, i, action);
   };
   const group = (title, ...names) => h("div", { class: "moves", role: "group", "aria-label": title }, h("span", {}, title), MOVES.filter(m => names.includes(m[0])).map(one));
-  return h("div", { class: "field" }, group("Position", "up", "left", "right", "down"), group("Height", "shorter", "taller"), group("Width", "narrower", "wider"));
+  return h("div", { class: "field" }, group("Position", "up", "left", "right", "down"), group("Height", "shorter", "taller"), group("Width", "narrower", "wider"),
+    narrow() ? null : h("small", {}, "On the keyboard: arrows move the tile, with Shift they change its size, Del removes it."));
 }
 
 // renderError says in plain words why the tile could not be drawn.
@@ -186,6 +204,15 @@ export function askFor(i, key) {
   input?.focus();
 }
 
+// askNew asks for the first thing the newest tile needs: the cursor is there already. Not on
+// a phone, where the keyboard would cover the page. False when nothing is asked.
+export function askNew() {
+  const i = modules().length - 1, ask = question(metaOf(modules()[i].name), modules()[i].config);
+  if (!ask || narrow()) return false;
+  askFor(i, ask.key);
+  return true;
+}
+
 // ---------- the page ----------
 
 function pageSettings() {
@@ -213,6 +240,9 @@ function pageSettings() {
       bool("border_around_modules", "Frame around every tile"),
       bool("info_section", "Info line at the bottom", "Time of the last update and battery", reflow),
       flag(s.info_section) ? fieldInput({ key: "info_section_height", label: "Height of the info line (px)", kind: "number" }, s.info_section_height, on("info_section_height", reflow)) : null),
+    // on a phone these have no place around the page
+    narrow() ? section("Also", ...[["wand", "Templates and setup", "#wizard-open"], ["day", "Day or evening light", "#light"], ["reload", "Fetch live data again", "#refresh"]].map(([sym, label, id]) =>
+      h("button", { type: "button", class: "device", onclick: () => $(id).click() }, icon(sym), h("strong", {}, label)))) : null,
     fold("panel", "More options",
       bool("image_hash", "Skip the refresh when nothing changed"),
       bool("disable_calibration", "Never run a calibration"),
@@ -226,4 +256,5 @@ export function wireInspector() {
     else for (const update of followers) update();
   });
   onPreview(renderError);
+  onNarrow(() => state.settings && render());
 }

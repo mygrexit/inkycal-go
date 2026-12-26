@@ -95,8 +95,9 @@ export function commit({ typing = false } = {}) {
   changed({ kind: "edit", typing });
 }
 
-// touched tells the others about a change that is not an undo step yet: a typed letter.
-export const touched = () => changed({ kind: "edit", typing: true, unfinished: true });
+// touched tells the others about a change that is not an undo step yet: a typed letter, or a
+// slider on its way (live: show every step of it).
+export const touched = ({ live = false } = {}) => changed({ kind: "edit", typing: true, unfinished: true, live });
 
 function restore({ json, ids }) {
   const selected = state.ids[state.selected];
@@ -173,25 +174,26 @@ export function append(entry, cell) {
 
 export const makeTile = name => newTile(state.catalog, name, borrow(state.catalog, name, modules()), defaultLanguage());
 
-// addTile puts a tile where there is most room, at most as big as wish. On a full page
-// another one gives up as much as it can spare, and its title is returned as shrunk. no:
-// there is no room.
-export function addTile(entry, wish = wishFor(entry)) {
+// landing is where a new tile goes by itself, at most as big as wish: the largest free
+// place, or on a full page the room that another tile can spare. That one is shrunk, cells
+// has its new size. null: there is no room.
+export function landing(entry, wish = wishFor(entry)) {
   const min = spansFor(entry);
-  let shrunk;
-  let cell = bestFree(grid(), cells(), min, wish);
-  if (!cell) {
-    const smaller = by => min.map((n, k) => Math.max(n, Math.round(wish[k] / by)));
-    const room = [1, 2, Infinity].map(by => makeRoom(grid(), cells(), minimums(), smaller(by))).find(Boolean);
-    if (!room) return { no: true };
-    const other = modules()[room.shrunk];
-    putOn(other.config, room.cells[room.shrunk]);
-    shrunk = titleOf(other);
-    cell = room.cell;
-  }
-  append(entry, cell);
+  const cell = bestFree(grid(), cells(), min, wish);
+  if (cell) return { cell };
+  const smaller = by => min.map((n, k) => Math.max(n, Math.round(wish[k] / by)));
+  return [1, 2, Infinity].map(by => makeRoom(grid(), cells(), minimums(), smaller(by))).find(Boolean) || null;
+}
+
+// addTile puts a tile there. shrunk is the title of the tile that made room, no: none can.
+export function addTile(entry, wish) {
+  const at = landing(entry, wish);
+  if (!at) return { no: true };
+  const other = modules()[at.shrunk];
+  if (other) putOn(other.config, at.cells[at.shrunk]);
+  append(entry, at.cell);
   commit();
-  return { shrunk };
+  return { shrunk: other && titleOf(other) };
 }
 
 export function duplicateTile(i) {

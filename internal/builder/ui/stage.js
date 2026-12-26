@@ -244,7 +244,7 @@ export function wireStage() {
       if (!isShown()) arrangeOn();
       drawSoon(0);
     } else if (what.unfinished) {
-      drawSoon();
+      drawSoon(what.live ? 0 : undefined);
     }
     render();
   });

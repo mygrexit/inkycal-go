@@ -186,7 +186,7 @@ test("Undo in a message takes back what the message says, or it is gone", async 
 test("a new page wakes once a day, in the form and after undo", async t => {
   const { page, save, saved } = await open(t);
   const wakes = () => page.locator("#inspector [data-key=update_mode]").evaluate(el => el.value);
-  for (let i = 0; i < 4 && await page.locator("#wizard").isVisible(); i++) await page.click("#wizard-next");
+  for (let i = 0; i < 3; i++) await page.click("#wizard-next"); // an empty page skips one
   assert.equal(await page.locator("#wizard").isVisible(), false);
   assert.equal(await wakes(), "times", "the form shows another schedule than the settings have");
   await page.click("[data-module=Greek]");
@@ -270,4 +270,58 @@ test("on a full page a new tile gets a fair share", async t => {
   const [, added] = await cellsOf(page);
   assert.ok(added[3] >= 4, `Agenda got ${added}`);
   assert.match(await page.textContent("#toast"), /got smaller to make room/);
+});
+
+test("a picture in the gallery shows where it would go, and what it needs is asked at once", async t => {
+  const { page } = await open(t, base([text([0, 0, 12, 4])]));
+  await page.hover("[data-module=Weather]");
+  const slot = await page.locator("#slot").boundingBox();
+  await page.click("[data-module=Weather]");
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator("#slot").isVisible(), false);
+  const tile = await page.locator(".tile").nth(1).boundingBox();
+  assert.ok(Math.abs(slot.y - tile.y) < 3 && Math.abs(slot.height - tile.height) < 3, `${JSON.stringify(slot)} ${JSON.stringify(tile)}`);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), "location");
+  await page.keyboard.press("Control+z"); // nothing typed yet: it takes back the tile
+  assert.equal(await page.locator(".tile").count(), 1);
+});
+
+test("the page follows the text size while it is pulled, as one step to undo", async t => {
+  const { page } = await open(t, base([text([0, 0, 12, 4])]));
+  await page.waitForSelector("body:not(.busy)");
+  const drawn = page.waitForResponse(r => r.url().includes("/api/preview"));
+  await page.locator("#inspector [data-key=scale]").evaluate(el => { el.value = 150; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  assert.equal(JSON.parse((await drawn).request().postData()).theme.scale, 1.5);
+  assert.equal(await page.locator("#undo").isDisabled(), true, "not an undo step before it is let go");
+  await page.locator("#inspector [data-key=scale]").evaluate(el => el.dispatchEvent(new Event("change", { bubbles: true })));
+  await page.click("#undo");
+  assert.equal(await page.locator("#inspector [data-key=scale]").inputValue(), "100");
+});
+
+test("the keyboard says what it did, Ctrl+K removes and turns", async t => {
+  const { page, save, saved } = await open(t, three());
+  await page.click(".tile");
+  await page.keyboard.press("ArrowDown");
+  assert.match(await page.textContent("#said"), /^Text & notes, column 1, row 7/);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("delete");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator(".tile").count(), 2);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("rotate");
+  await page.keyboard.press("Enter");
+  await save();
+  assert.equal(saved().orientation, 180);
+});
+
+test("a phone on its side keeps the page in view, and the assistant is in the page's sheet", async t => {
+  const { page } = await open(t, three());
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.click("#tabs [data-sheet=gallery]");
+  await page.waitForTimeout(500);
+  const p = await page.locator("#page").boundingBox(), sheet = await page.locator("#gallery").boundingBox();
+  assert.ok(p.height > 220 && p.x + p.width <= sheet.x, `${JSON.stringify(p)} beside ${JSON.stringify(sheet)}`);
+  await page.click("#tabs [data-sheet=inspector]");
+  await page.getByRole("button", { name: "Templates and setup" }).click();
+  await page.waitForSelector("#wizard[open]");
 });

@@ -7,6 +7,7 @@ import { resizeCell } from "./grid.js";
 import { state, modules, cells, grid, page, minimums, spansFor, rectOf, select, putOn, commit, makeTile, append, wishFor, titleOf } from "./state.js";
 import { view, place, tileOf, render, arrangeOn, arrangeOff, scrollTowards, remove } from "./stage.js";
 import { cut, drawSoon, isShown } from "./preview.js";
+import { askNew } from "./inspector.js";
 
 const SLOP = 5; // pixels a press may wander and still be a click
 
@@ -132,7 +133,8 @@ function hold(canvas, box, gx, gy) {
   };
 }
 
-function showSlot(cell) {
+// showSlot marks a cell of the page, none without one.
+export function showSlot(cell) {
   const slot = $("#slot");
   slot.hidden = !cell;
   if (cell) place(slot, rectOf(cell));
@@ -257,7 +259,7 @@ export function liftNew(e, name, canvas, card, click) {
       if (cell) {
         append(entry, cell);
         commit();
-        tileOf(modules().length - 1)?.focus({ preventScroll: true });
+        if (!askNew()) tileOf(modules().length - 1)?.focus({ preventScroll: true });
       } else {
         render();
         arrangeOff();

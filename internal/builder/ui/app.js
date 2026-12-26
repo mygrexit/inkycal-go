@@ -1,15 +1,15 @@
 // inkycal builder: arrange the modules on the panel and see the page as the panel draws
 // it. This file starts it: loading, saving, the bar at the top, the keyboard.
-import { $, h, button, icon, toast, endOffer } from "./dom.js";
+import { $, h, button, icon, say, toast, endOffer } from "./dom.js";
 import { api, token } from "./api.js";
-import { state, modules, metaOf, titleOf, panel, cells, spansFor, grid, canUndo, canRedo, undo, redo, select, duplicateTile, step, resizeTo, toGrid, startOver, snapshot, isDirty, onChange } from "./state.js";
+import { state, modules, metaOf, titleOf, panel, cells, spansFor, grid, canUndo, canRedo, undo, redo, commit, select, duplicateTile, step, resizeTo, toGrid, startOver, snapshot, isDirty, onChange } from "./state.js";
 import { resizeCell } from "./grid.js";
 import { normalize, question } from "./form.js";
 import { SCHEDULES, applySchedule } from "./wizard.js";
 import { panelName } from "./panels.js";
 import { loadFonts } from "./look.js";
 import { refreshData, onPreview } from "./preview.js";
-import { wireStage, setView, flash, remove } from "./stage.js";
+import { wireStage, setView, flash, remove, tileOf } from "./stage.js";
 import { wireGallery, loadPictures, add } from "./gallery.js";
 import { wireInspector, askFor } from "./inspector.js";
 import { openDisplays, inkDots } from "./displays.js";
@@ -109,7 +109,7 @@ function onKey(e) {
     } else if (key === "k" && !dialog) {
       e.preventDefault();
       openCommands();
-    } else if (key === "z" && !typing && !dialog) {
+    } else if (key === "z" && !dialog && !(typing && document.activeElement.value)) { // an empty field has nothing to take back
       e.preventDefault();
       e.shiftKey ? redo() : undo();
     } else if (key === "d" && state.selected >= 0 && !dialog) {
@@ -126,23 +126,35 @@ function onKey(e) {
   const i = state.selected;
   if (by) {
     e.preventDefault();
-    if (e.shiftKey) resizeTo(i, resizeCell(cells()[i], "se", ...by, spansFor(modules()[i]), grid()));
-    else step(i, ...by);
+    const done = e.shiftKey ? resizeTo(i, resizeCell(cells()[i], "se", ...by, spansFor(modules()[i]), grid())) : step(i, ...by);
+    say(done ? tileOf(i).getAttribute("aria-label") : "No room there");
   } else if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
     remove(i);
   }
 }
 
+function turn() {
+  state.settings.orientation = Number(state.settings.orientation) === 180 ? 0 : 180;
+  commit();
+  toast("Turned: it hangs the other way round now.", ["Undo", undo]);
+}
+
 // commands is what Ctrl+K offers.
 function commands() {
+  const i = state.selected, tile = modules()[i] && titleOf(modules()[i]);
   return [
+    ...(tile ? [
+      { title: `Remove ${tile}`, hint: "Del", words: "delete bin", run: () => remove(i) },
+      { title: `Duplicate ${tile}`, hint: "Ctrl+D", words: "copy", run: () => duplicateTile(i) },
+    ] : []),
     ...modules().map((m, i) => ({ title: `Edit ${titleOf(m)}`, hint: `Tile ${i + 1}`, run: () => select(i) })),
     ...state.catalog.modules.map(m => ({ title: `Add ${m.title}`, hint: "New tile", words: m.description, run: () => add(m.name) })),
     { title: "Save", hint: "Ctrl+S", run: save },
     { title: "Undo", hint: "Ctrl+Z", run: undo },
     { title: "Redo", hint: "Ctrl+Shift+Z", run: redo },
     { title: "Page settings", hint: "Look, updates, display", words: "theme schedule battery font", run: () => select(-1) },
+    { title: "Turn the page upside down", hint: "When the cable leaves on the other side", words: "rotate flip orientation", run: turn },
     { title: "Change the display", hint: "", words: "panel model", run: openDisplays },
     { title: "Open the assistant", hint: "Templates and setup", words: "wizard help", run: () => openAssistant() },
     { title: "Fetch live data again", hint: "", words: "refresh reload", run: refreshData },

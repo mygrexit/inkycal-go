@@ -67,8 +67,14 @@ export function iconButton(name, label, onclick, props = {}) {
 // calm: the system asks for less motion.
 export const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// narrow: a phone or small tablet, where gallery and settings are sheets at the bottom.
-export const narrow = () => window.matchMedia("(max-width: 900px)").matches;
+// narrow: a phone or small tablet, where gallery and settings are sheets. The same as in
+// style.css.
+const small = () => window.matchMedia("(max-width: 900px), (max-height: 500px)");
+export const narrow = () => small().matches;
+export const onNarrow = fn => small().addEventListener("change", fn);
+
+// say is for screen readers: what the keyboard has just done.
+export const say = text => ($("#said").textContent = text);
 
 let toastTimer = 0;
 

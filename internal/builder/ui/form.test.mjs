@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coerce, display, flag, typed, visible, missing, placeName, question } from "./form.js";
+import { coerce, display, flag, typed, visible, missing, placeName, question, unprintable } from "./form.js";
 
 test("coerce keeps JSON types: numeric select options stay numbers", () => {
   const sel = { kind: "select", options: [24, 12] };
@@ -146,4 +146,9 @@ test("placeName: a stored place in words, anything else as it is", () => {
   assert.equal(placeName("2950159", "en"), "2950159"); // a city number of OpenWeatherMap
   assert.equal(placeName("Berlin", "en"), "Berlin");
   assert.equal(placeName(undefined, "en"), "");
+});
+
+test("unprintable: emoji and scripts the panel's fonts do not have", () => {
+  for (const text of ["", undefined, "Müll rausbringen – 3 €", "Γειά, привет… 20 °C ½ “ok”", "e\u0301"]) assert.equal(unprintable(text), false, text);
+  for (const text of ["Party 🎉", "日本", "שלום"]) assert.equal(unprintable(text), true, text);
 });

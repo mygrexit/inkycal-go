@@ -81,6 +81,9 @@ export function partition(meta, values) {
   return { basic: shown.filter(f => !f.advanced), advanced: shown.filter(f => f.advanced) };
 }
 
+// unprintable: the panel's own fonts lack some letters of this text (emoji, Chinese …).
+export const unprintable = text => /\p{Emoji_Presentation}|[^\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}\p{Script=Inherited}]/u.test(text ?? "");
+
 // placeName is a stored place in words: "Hamburg,DE" is "Hamburg, Germany".
 export function placeName(location, lang) {
   const [, town, country] = String(location ?? "").match(/^(.*\S)\s*,\s*([A-Z]{2})$/) || [];

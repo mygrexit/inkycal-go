@@ -1,10 +1,11 @@
 // The gallery on the left: every module as the picture it draws, to drag onto the panel
 // or to click.
 import { $, h, narrow, toast } from "./dom.js";
-import { state, panelInks, makeTile, addTile, metaOf, undo, onChange, modules } from "./state.js";
+import { state, panelInks, makeTile, addTile, landing, metaOf, undo, onChange } from "./state.js";
 import { sample, sampleSize, loadSamples } from "./preview.js";
 import { paletteGroups } from "./palette.js";
-import { liftNew } from "./drag.js";
+import { liftNew, showSlot } from "./drag.js";
+import { askNew } from "./inspector.js";
 
 const address = name => `tiles/${name}.png`;
 
@@ -23,11 +24,14 @@ export async function loadPictures() {
 
 // add puts a new tile on the page by itself and says what that did to the others.
 export function add(name) {
+  showSlot(null);
   const { no, shrunk } = addTile(makeTile(name));
   const title = metaOf(name).title;
   if (no) toast(`No room for ${title}: make another tile smaller first.`);
   else if (shrunk) toast(`The page was full: ${shrunk} got smaller to make room.`, ["Undo", undo]);
-  if (!no && narrow()) delete document.body.dataset.sheet;
+  if (no) return;
+  if (narrow()) delete document.body.dataset.sheet;
+  askNew();
 }
 
 export function openGallery() {
@@ -58,6 +62,12 @@ function card({ title, description, name }) {
       e.preventDefault();
       add(name);
     } }, h("div", { class: "sheet" }, canvas || h("span", { class: "no-picture" }, title)), h("span", {}, title));
+  // where a click would put it
+  const preview = on => showSlot(on ? landing(makeTile(name))?.cell : null);
+  el.addEventListener("pointerenter", e => e.pointerType === "mouse" && !e.buttons && preview(true));
+  el.addEventListener("pointerleave", e => !e.buttons && preview(false));
+  el.addEventListener("focus", () => el.matches(":focus-visible") && preview(true));
+  el.addEventListener("blur", () => preview(false));
   el.addEventListener("pointerdown", e => {
     if (e.button === 0) liftNew(e, name, picture(name) || h("canvas"), el.querySelector(".sheet"), () => add(name));
   });
