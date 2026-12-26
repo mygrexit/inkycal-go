@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 // nullDisplay takes frames without drawing them, so a benchmark measures the cycle, not PNG encoding.
@@ -19,10 +20,7 @@ func (nullDisplay) Clear(int) error         { return nil }
 // settings, four modules against local fixtures, layout and packing.
 // Compare runs with benchstat; see `make bench`.
 func BenchmarkRunCycle(b *testing.B) {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		b.Fatal(err)
-	}
+	loc := testkit.Berlin(b)
 	now := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	o := previewOptions(b, now, true, nullDisplay{1304, 984})
 	b.ReportAllocs()

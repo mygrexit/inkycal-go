@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"inkycal/internal/fetch"
+	"inkycal/internal/testkit"
 )
 
 const testICS = `BEGIN:VCALENDAR
@@ -60,16 +61,8 @@ END:VEVENT
 END:VCALENDAR
 `
 
-func berlin(t *testing.T) *time.Location {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip("no tzdata")
-	}
-	return loc
-}
-
 func TestParse(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 10, 0, 0, 0, 0, loc)
 	to := from.AddDate(0, 0, 14)
 	ev, err := Parse(strings.NewReader(testICS), from, to, loc)
@@ -99,7 +92,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestParseTimedEventStartingExactlyAtFrom(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 12, 9, 30, 0, 0, loc)
 	ev, err := Parse(strings.NewReader(testICS), from, from.Add(time.Hour), loc)
 	if err != nil {
@@ -111,7 +104,7 @@ func TestParseTimedEventStartingExactlyAtFrom(t *testing.T) {
 }
 
 func TestLoadURLsAndFiles(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(testICS))
 	}))
@@ -148,7 +141,7 @@ func TestLoadFailsWithoutCache(t *testing.T) {
 }
 
 func TestParseMultiDayEventStartedTheDayBefore(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	ics := `BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:test
@@ -172,7 +165,7 @@ END:VCALENDAR
 }
 
 func TestParseQuotedAndCustomTZIDUseLocalTime(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	old := time.Local
 	time.Local = loc // Outlook's custom zones are assumed to be the device's zone
 	defer func() { time.Local = old }()
@@ -210,7 +203,7 @@ END:VCALENDAR
 }
 
 func TestLoadKeepsWorkingCalendarsWhenOneFails(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(testICS)) }))
 	defer good.Close()
 	bad := httptest.NewServer(http.NotFoundHandler())

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-	_ "time/tzdata"
 
 	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/forecast/forecasttest"
+	"inkycal/internal/testkit"
 )
 
 func TestOWMURL(t *testing.T) {
@@ -52,7 +52,7 @@ func TestOWMURL(t *testing.T) {
 }
 
 func TestFetchCurrentUsesGust(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	sunrise := time.Date(2026, 10, 10, 7, 30, 0, 0, loc)
 	sunset := time.Date(2026, 10, 10, 18, 45, 0, 0, loc)
 	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("04d", "7.9", sunrise, sunset), `{"list":[]}`)
@@ -76,7 +76,7 @@ func TestFetchCurrentUsesGust(t *testing.T) {
 }
 
 func TestFetchCurrentFallsBackToSpeed(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 	fc := forecasttest.OWM(t, forecasttest.OWMCurrent("01d", "", now, now), `{"list":[]}`)
 
@@ -90,7 +90,7 @@ func TestFetchCurrentFallsBackToSpeed(t *testing.T) {
 }
 
 func TestFetchForecastSkipsEntriesWithoutWeather(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	t1 := time.Date(2026, 10, 10, 12, 0, 0, 0, loc)
 	body := fmt.Sprintf(`{"list":[{"dt":%d,"main":{"temp":3.0},"weather":[{"icon":"03d"}]},{"dt":%d,"main":{"temp":4.0},"weather":[]}]}`,
 		t1.Unix(), t1.Add(3*time.Hour).Unix())
@@ -111,7 +111,7 @@ func TestFetchForecastSkipsEntriesWithoutWeather(t *testing.T) {
 // The fields Fullweather needs: description, feels-like, gusts and rain + snow; and the
 // UV index from One Call 3.0 only when the key may use it.
 func TestOWMReport(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	t1 := time.Date(2026, 10, 10, 12, 0, 0, 0, loc)
 	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

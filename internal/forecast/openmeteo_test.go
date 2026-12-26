@@ -13,6 +13,7 @@ import (
 	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/forecast/forecasttest"
 	"inkycal/internal/problem"
+	"inkycal/internal/testkit"
 )
 
 func serveOpenMeteo(t *testing.T, body string) (*fetch.Client, *http.Request) {
@@ -26,7 +27,7 @@ func serveOpenMeteo(t *testing.T, body string) (*fetch.Client, *http.Request) {
 }
 
 func TestOpenMeteoMapsToTheSameModel(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	start := time.Date(2026, 10, 13, 6, 0, 0, 0, loc)
 	fc, req := serveOpenMeteo(t, forecasttest.OpenMeteo(start, 12))
 	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "de"}.fetch(context.Background(), fc, loc, Want{})
@@ -59,7 +60,7 @@ func TestOpenMeteoMapsToTheSameModel(t *testing.T) {
 
 // Fullweather asks for five days and the UV index, which Open-Meteo has for free.
 func TestOpenMeteoDaysAndUV(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	fc, req := serveOpenMeteo(t, forecasttest.OpenMeteo(time.Date(2026, 10, 13, 6, 0, 0, 0, loc), 5*24))
 	r, err := openMeteo{lat: 52.52, lon: 13.41, lang: "en"}.fetch(context.Background(), fc, loc, Want{Days: 5, UV: true})
 	if err != nil {

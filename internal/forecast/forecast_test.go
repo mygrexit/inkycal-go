@@ -9,12 +9,13 @@ import (
 
 	"inkycal/internal/fetch/fetchtest"
 	"inkycal/internal/forecast/forecasttest"
+	"inkycal/internal/testkit"
 )
 
 // A UV index from the cache can be yesterday noon's: offline, the report keeps the
 // cached weather but drops the UV index, from either service.
 func TestStaleReportHasNoUVIndex(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 13, 6, 0, 0, 0, loc)
 	down := false
 	fc := fetchtest.Client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

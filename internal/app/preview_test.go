@@ -17,6 +17,7 @@ import (
 	"inkycal/internal/epd"
 	"inkycal/internal/fetch"
 	"inkycal/internal/fetch/fetchtest"
+	"inkycal/internal/testkit"
 )
 
 // The dashboard as it hangs in the kitchen: 12.48" panel in portrait, two family calendars.
@@ -180,10 +181,7 @@ func renderPreview(t *testing.T, name string, now time.Time, todoistOK bool) Res
 }
 
 func TestPreviewDashboard(t *testing.T) {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	loc := testkit.Berlin(t)
 	morning := time.Date(2026, 10, 13, 6, 5, 0, 0, loc)
 	if res := renderPreview(t, "dashboard-0600", morning, true); len(res.ModuleErrors) != 0 {
 		t.Fatalf("module errors: %v", res.ModuleErrors)

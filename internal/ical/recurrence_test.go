@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 // Expected dates come from python-dateutil, which upstream Inkycal uses.
@@ -92,7 +94,7 @@ END:VCALENDAR
 `
 
 func TestRecurrenceMatchesDateutil(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	from := time.Date(2026, 10, 1, 0, 0, 0, 0, loc)
 	to := time.Date(2027, 2, 1, 0, 0, 0, 0, loc)
 	ev, err := Parse(strings.NewReader(recurrenceICS), from, to, loc)
@@ -142,7 +144,7 @@ func TestRecurrenceMatchesDateutil(t *testing.T) {
 }
 
 func TestParseLineQuotesAndFolding(t *testing.T) {
-	loc := berlin(t)
+	loc := testkit.Berlin(t)
 	ics := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;TZID=\"Europe/Berlin\":20261016T090000\r\nSUMMARY:Lange Be\r\n sprechung\\, mit Komma\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 	from := time.Date(2026, 10, 16, 0, 0, 0, 0, loc)
 	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 1), loc)

@@ -13,12 +13,12 @@ import (
 	"sync"
 	"testing"
 	"time"
-	_ "time/tzdata"
 
 	"inkycal/internal/config"
 	"inkycal/internal/epd"
 	"inkycal/internal/fetch"
 	"inkycal/internal/fetch/fetchtest"
+	"inkycal/internal/testkit"
 )
 
 type p2System struct {
@@ -73,10 +73,7 @@ const p2Settings = `{
 }`
 
 func TestRunCycleAllModules(t *testing.T) {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	loc := testkit.Berlin(t)
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, loc)
 
 	var mu sync.Mutex

@@ -8,21 +8,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-	_ "time/tzdata"
 
 	"inkycal/internal/fetch"
 	"inkycal/internal/fetch/fetchtest"
 )
-
-// Berlin is the time zone the fixtures are written for.
-func Berlin(t testing.TB) *time.Location {
-	t.Helper()
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return loc
-}
 
 // OWM answers OpenWeatherMap's /weather and /forecast with these bodies.
 func OWM(t testing.TB, currentBody, forecastBody string) *fetch.Client {

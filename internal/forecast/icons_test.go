@@ -1,9 +1,10 @@
 package forecast
 
 import (
-	"inkycal/internal/forecast/forecasttest"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 func TestBeaufort(t *testing.T) {
@@ -47,7 +48,7 @@ func TestWindLevel(t *testing.T) {
 }
 
 func TestDayIconPrefersPrecipitationOverMajority(t *testing.T) {
-	loc := forecasttest.Berlin(t)
+	loc := testkit.Berlin(t)
 	at := func(h int, icon string) Point {
 		return Point{Time: time.Date(2026, 10, 13, h, 0, 0, 0, loc), Icon: icon}
 	}
