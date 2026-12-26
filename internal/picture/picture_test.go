@@ -89,19 +89,43 @@ func TestFitKeepsAspect(t *testing.T) {
 	}
 }
 
-func TestAutoflipAndRotate(t *testing.T) {
+func TestNeedsFlip(t *testing.T) {
+	for _, tc := range []struct {
+		w, h        int
+		orientation string
+		want        bool
+	}{
+		{10, 20, "horizontal", true}, {20, 10, "horizontal", false},
+		{10, 20, "vertical", false}, {20, 10, "vertical", true},
+		{10, 10, "horizontal", false}, {10, 10, "vertical", false}, {10, 20, "", false},
+	} {
+		if got := NeedsFlip(tc.w, tc.h, tc.orientation); got != tc.want {
+			t.Errorf("%dx%d towards %q: %v, want %v", tc.w, tc.h, tc.orientation, got, tc.want)
+		}
+	}
+}
+
+func TestRotate90(t *testing.T) {
 	tall := solid(10, 20, color.Black)
 	tall.Set(0, 0, color.White) // top-left marker
-	if b := Autoflip(tall, "horizontal").Bounds(); b.Dx() != 20 || b.Dy() != 10 {
-		t.Errorf("horizontal: %v", b)
-	}
-	if b := Autoflip(tall, "vertical").Bounds(); b.Dx() != 10 {
-		t.Errorf("vertical must keep a portrait image: %v", b)
-	}
 	r := Rotate90(tall)
+	if b := r.Bounds(); b.Dx() != 20 || b.Dy() != 10 {
+		t.Errorf("a 10x20 image turned is %v", b)
+	}
 	// Counter-clockwise: top-left goes to bottom-left.
 	if r.At(0, 9) != (color.RGBA{255, 255, 255, 255}) {
 		t.Errorf("marker not at bottom-left after rotation")
+	}
+}
+
+func TestParsePalette(t *testing.T) {
+	for in, want := range map[string]Palette{"": BW, "bw": BW, "16gray": BW, " BWR ": BWR, "bwy": BWY} {
+		if got, err := ParsePalette(in); err != nil || got != want {
+			t.Errorf("%q: %q, %v, want %q", in, got, err, want)
+		}
+	}
+	if _, err := ParsePalette("Rainbow"); err == nil || err.Error() != `palette "rainbow": want bw, bwr, bwy or 16gray` {
+		t.Errorf("unknown palette: %v", err)
 	}
 }
 
@@ -130,8 +154,5 @@ func TestLoadFromURLAndFile(t *testing.T) {
 	}
 	if _, err := Decode([]byte("nope")); err == nil {
 		t.Error("garbage must fail")
-	}
-	if _, err := ParsePalette("rainbow"); err == nil {
-		t.Error("unknown palette must fail")
 	}
 }

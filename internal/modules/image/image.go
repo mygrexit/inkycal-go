@@ -43,7 +43,7 @@ type rawLook struct {
 func (r rawLook) parse(ditherDefault bool) (look, error) {
 	l := look{autoflip: bool(r.Autoflip)}
 	var err error
-	if l.palette, err = picture.ParsePalette(strings.ToLower(strings.TrimSpace(r.Palette))); err != nil {
+	if l.palette, err = picture.ParsePalette(r.Palette); err != nil {
 		return l, modules.Bad("%w", err)
 	}
 	if r.Orientation != nil {

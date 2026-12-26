@@ -76,7 +76,7 @@ var Def = modules.Define(Meta, func(c config.Common, s settings) (modules.Module
 	default:
 		return nil, modules.Bad("mode %q: want latest or random", s.Mode)
 	}
-	p, err := picture.ParsePalette(strings.ToLower(strings.TrimSpace(s.Palette)))
+	p, err := picture.ParsePalette(s.Palette)
 	if err != nil {
 		return nil, modules.Bad("%w", err)
 	}

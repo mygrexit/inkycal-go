@@ -61,16 +61,8 @@ func Flatten(img image.Image) *image.RGBA {
 	return out
 }
 
-// Autoflip turns img by 90° when its shape does not match orientation
-// ("horizontal" wants landscape, "vertical" portrait). Anything else leaves it as is.
-func Autoflip(img image.Image, orientation string) image.Image {
-	if NeedsFlip(img.Bounds().Dx(), img.Bounds().Dy(), orientation) {
-		return Rotate90(img)
-	}
-	return img
-}
-
-// NeedsFlip reports whether Autoflip would turn a w×h image.
+// NeedsFlip reports whether a w×h image has to be turned to match orientation
+// ("horizontal" wants landscape, "vertical" portrait; anything else takes both).
 func NeedsFlip(w, h int, orientation string) bool {
 	return (orientation == "horizontal" && h > w) || (orientation == "vertical" && w > h)
 }
@@ -108,10 +100,10 @@ const (
 	BWY Palette = "bwy"
 )
 
-// ParsePalette accepts the Python tokens. Grey levels can't be shown by a 1-bit
-// panel, so "16gray" dithers to black and white.
+// ParsePalette accepts the Python tokens in any case. Grey levels can't be shown by a
+// 1-bit panel, so "16gray" dithers to black and white.
 func ParsePalette(s string) (Palette, error) {
-	switch s {
+	switch s = strings.ToLower(strings.TrimSpace(s)); s {
 	case "", "bw", "16gray", "gray16":
 		return BW, nil
 	case "bwr":
