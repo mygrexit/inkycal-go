@@ -1,10 +1,8 @@
 package ical
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,15 +16,13 @@ import (
 
 func TestLoadURLsAndFiles(t *testing.T) {
 	loc := testkit.Berlin(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(testICS))
-	}))
+	srv := httptest.NewServer(testkit.Answer(testICS))
 	defer srv.Close()
 	file := filepath.Join(t.TempDir(), "local.ics")
-	os.WriteFile(file, []byte(strings.ReplaceAll(testICS, "Zahnarzt", "Lokal")), 0o644)
+	testkit.WriteFile(t, file, strings.ReplaceAll(testICS, "Zahnarzt", "Lokal"))
 	fc := fetch.New(t.TempDir())
 	from := time.Date(2026, 10, 12, 0, 0, 0, 0, loc)
-	ev, stale, err := Load(context.Background(), fc, []string{srv.URL}, []string{file}, from, from.AddDate(0, 0, 1), loc)
+	ev, stale, err := Load(t.Context(), fc, []string{srv.URL}, []string{file}, from, from.AddDate(0, 0, 1), loc)
 	if err != nil || stale {
 		t.Fatalf("err=%v stale=%v", err, stale)
 	}
@@ -75,7 +71,7 @@ func TestLoadKeepsWorkingCalendarsWhenAFileFails(t *testing.T) {
 		{[]string{srv.URL}, []string{gone}, []int{0, 0}},
 		{nil, []string{gone, page}, nil},
 	} {
-		ev, stale, err := Load(context.Background(), fetch.New(""), c.urls, c.files, from, from.AddDate(0, 0, 1), from.Location())
+		ev, stale, err := Load(t.Context(), fetch.New(""), c.urls, c.files, from, from.AddDate(0, 0, 1), from.Location())
 		var got []int
 		for _, e := range ev {
 			got = append(got, e.Source)
@@ -92,21 +88,21 @@ func TestLoadFailsWithoutCache(t *testing.T) {
 	fc := fetch.New("")
 	fc.Attempts = 1
 	now := time.Now()
-	if _, _, err := Load(context.Background(), fc, []string{srv.URL}, nil, now, now.Add(time.Hour), time.UTC); err == nil {
+	if _, _, err := Load(t.Context(), fc, []string{srv.URL}, nil, now, now.Add(time.Hour), time.UTC); err == nil {
 		t.Fatal("expected error")
 	}
 }
 
 func TestLoadKeepsWorkingCalendarsWhenOneFails(t *testing.T) {
 	loc := testkit.Berlin(t)
-	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(testICS)) }))
+	good := httptest.NewServer(testkit.Answer(testICS))
 	defer good.Close()
 	bad := httptest.NewServer(http.NotFoundHandler())
 	bad.Close()
 	fc := fetch.New("")
 	fc.Attempts = 1
 	from := time.Date(2026, 10, 12, 0, 0, 0, 0, loc)
-	ev, stale, err := Load(context.Background(), fc, []string{bad.URL, good.URL}, nil, from, from.AddDate(0, 0, 1), loc)
+	ev, stale, err := Load(t.Context(), fc, []string{bad.URL, good.URL}, nil, from, from.AddDate(0, 0, 1), loc)
 	if err != nil || len(ev) == 0 {
 		t.Fatalf("one dead calendar broke the others: err=%v events=%d", err, len(ev))
 	}
@@ -126,9 +122,9 @@ func TestLoadRejectsWebPages(t *testing.T) {
 		"<!DOCTYPE html><html><body>Sign in</body></html>": "not an iCalendar file (got HTML)",
 		"hello": "not an iCalendar file",
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+		srv := httptest.NewServer(testkit.Answer(body))
 		now := time.Now()
-		_, _, err := Load(context.Background(), fetch.New(""), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
+		_, _, err := Load(t.Context(), fetch.New(""), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
 		srv.Close()
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err %v, want %q", body, err, want)
@@ -138,10 +134,10 @@ func TestLoadRejectsWebPages(t *testing.T) {
 
 // Some waste and CalDAV exports answer an empty body when there are no events.
 func TestLoadAcceptsEmptyCalendar(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv := httptest.NewServer(testkit.Answer(""))
 	defer srv.Close()
 	now := time.Now()
-	ev, _, err := Load(context.Background(), fetch.New(""), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
+	ev, _, err := Load(t.Context(), fetch.New(""), []string{srv.URL}, nil, now, now.AddDate(0, 1, 0), time.UTC)
 	if err != nil || len(ev) != 0 {
 		t.Errorf("empty body: %v %v", ev, err)
 	}
@@ -150,11 +146,9 @@ func TestLoadAcceptsEmptyCalendar(t *testing.T) {
 // A local file gets the same check: a saved web page is reported, not shown as "no events".
 func TestLoadRejectsLocalWebPage(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "family.ics")
-	if err := os.WriteFile(p, []byte("<!DOCTYPE html><html><body>Sign in</body></html>"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteFile(t, p, "<!DOCTYPE html><html><body>Sign in</body></html>")
 	now := time.Now()
-	_, _, err := Load(context.Background(), fetch.New(""), nil, []string{p}, now, now.AddDate(0, 1, 0), time.UTC)
+	_, _, err := Load(t.Context(), fetch.New(""), nil, []string{p}, now, now.AddDate(0, 1, 0), time.UTC)
 	if problem.Classify(err) != problem.NotCalendar || !strings.Contains(err.Error(), p) {
 		t.Errorf("err %v, want a not-a-calendar error naming the file", err)
 	}

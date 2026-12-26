@@ -98,26 +98,10 @@ func TestParseTimedEventStartingExactlyAtFrom(t *testing.T) {
 }
 
 func TestParseMultiDayEventStartedTheDayBefore(t *testing.T) {
-	loc := testkit.Berlin(t)
-	ics := `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:test
-BEGIN:VEVENT
-UID:holiday
-DTSTAMP:20261001T000000Z
-DTSTART;VALUE=DATE:20261012
-DTEND;VALUE=DATE:20261015
-SUMMARY:Urlaub
-END:VEVENT
-END:VCALENDAR
-`
-	from := time.Date(2026, 10, 13, 0, 0, 0, 0, loc)
-	ev, err := Parse(strings.NewReader(ics), from, from.AddDate(0, 0, 7), loc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ev) != 1 || ev[0].Title != "Urlaub" {
-		t.Fatalf("day 2 of a 3-day event missing: %+v", ev)
+	const events = "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261012\nDTEND;VALUE=DATE:20261015\nSUMMARY:Urlaub\nEND:VEVENT\n"
+	from := time.Date(2026, 10, 13, 0, 0, 0, 0, testkit.Berlin(t))
+	if got, want := listed(t, events, from, 7), "12 Oct – 15 Oct Urlaub"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

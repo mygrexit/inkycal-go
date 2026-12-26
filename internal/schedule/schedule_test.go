@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"inkycal/internal/testkit"
 )
 
 func at(h, m, s int) time.Time { return time.Date(2026, 10, 10, h, m, s, 0, time.UTC) }
@@ -28,10 +30,7 @@ func TestNextWake(t *testing.T) {
 }
 
 func TestNextWakeAcrossDST(t *testing.T) {
-	berlin, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip("no tzdata")
-	}
+	berlin := testkit.Berlin(t)
 	now := time.Date(2026, 3, 29, 1, 30, 0, 0, berlin) // clocks jump 02:00 → 03:00
 	got := NextWake(now, 60, time.Minute)
 	if got.Hour() != 3 || got.Sub(now) != 30*time.Minute {
@@ -127,10 +126,7 @@ func TestNextWakeAt(t *testing.T) {
 }
 
 func TestNextWakeAtAcrossDST(t *testing.T) {
-	berlin, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip("no tzdata")
-	}
+	berlin := testkit.Berlin(t)
 	now := time.Date(2026, 10, 24, 12, 5, 0, 0, berlin) // night of 25 Oct: 03:00 → 02:00
 	got := NextWakeAt(now, []int{6 * 60}, time.Minute)
 	if got.Day() != 25 || got.Hour() != 6 || got.Minute() != 0 {
