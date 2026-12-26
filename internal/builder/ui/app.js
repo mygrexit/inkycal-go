@@ -1297,6 +1297,10 @@ function onKey(e) {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
+    // some fields hand over their value only when they are left
+    const field = document.activeElement;
+    field?.blur();
+    field?.focus({ preventScroll: true });
     save();
     return;
   }
