@@ -152,7 +152,7 @@ const pictures = {
     const { tab, close } = await open({ page: false, width: 1100, height: 860 });
     const next = async () => { await tab.click("#wizard-next"); await tab.waitForTimeout(500); };
     await shoot(tab, "assistant-1-display", "#wizard");
-    await tab.locator("#wizard .option", { hasText: "7.5″ V2 (B)" }).click();
+    await tab.locator("#wizard .option", { hasText: "7.5″ V2 (B)" }).first().click();
     await tab.waitForTimeout(500);
     await shoot(tab, "assistant-2-template", "#wizard");
     await tab.locator(".template", { hasText: "Family calendar" }).click();

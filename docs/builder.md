@@ -44,22 +44,25 @@ Then press **Save**. That writes `settings.json`, the one file the panel needs.
 
 | To | do this |
 |---|---|
-| add a tile | drag it out of the gallery, or click it to put it into the largest free area |
+| add a tile | drag it out of the gallery, or click it; while you point at it, a blue field shows where a click puts it |
 | move a tile | drag it; the others make room, and nothing is final before you let go |
 | change its size | drag an edge or a corner |
-| remove it | drag it to *Drop here to remove* at the bottom, or press `Delete` |
+| remove it | drag it to *Drop here to remove* at the bottom, or press `Delete`; *Undo* brings it back |
 | copy it, or let it fill the space around it | use the dark bar beside the selected tile |
 | take back a step | `Ctrl+Z`, as often as you like |
 
-When there is no room for something, the builder says so instead of squeezing the others: make a tile smaller
-first.
+On a full page the others give up what they can spare. When that is not enough, the builder says so: make a tile
+smaller first.
 
 ## Fill the tiles
 
 Click a tile and its settings appear on the right. What it cannot work without comes first, everything else is
-under **More options**. A tile that still needs something shows a pale example and a button that says what.
+under **More options**. For a new tile the cursor is already in the field it needs. A tile that still needs something
+shows a pale example and a button that says what; one that cannot be drawn says why, and a click takes you to its
+settings.
 
-**Weather** wants the name of your town. Type a few letters and pick it from the list; no account needed.
+**Weather** wants the name of your town. Type a few letters and pick it from the list; no account needed. The next
+weather tile knows it already.
 
 **Calendars** want a secret address that ends in `.ics`. *Where do I find this address?* explains it for Google,
 Apple, Outlook, Nextcloud and waste collection dates. As soon as you paste one, the builder reads it and shows
@@ -130,7 +133,8 @@ sudo inkycal --mode builder --listen 0.0.0.0:8080
 ```
 
 It opens the settings the panel uses. Open the printed address on any device at home. On a phone, **Add** and
-**Page** at the bottom replace the two sides. Drag tiles with your finger; out of the gallery you pull them up.
+**Page** replace the two sides; under **Page** you also find the assistant and the evening light. Drag tiles with your
+finger; out of the gallery you pull them up.
 
 <img src="images/phone-gallery.webp" width="260" alt="The gallery on a phone"> <img src="images/phone-tile.webp" width="260" alt="A selected tile on a phone">
 
@@ -145,7 +149,7 @@ It opens the settings the panel uses. Open the printed address on any device at 
 
 | Key | What it does |
 |---|---|
-| `Ctrl+K` | find anything: a tile, a module to add, a setting of the page |
+| `Ctrl+K` | find anything: a tile, a module to add, something to do with the page |
 | `Tab` | go from tile to tile |
 | arrows | move the selected tile |
 | `Shift` + arrows | change its size |
