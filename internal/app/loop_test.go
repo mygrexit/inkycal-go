@@ -178,3 +178,33 @@ func TestLoopFollowsACorrectedClock(t *testing.T) {
 		})
 	}
 }
+
+// flakyPlug is a device on USB power whose PiSugar fails to answer the n-th question for it.
+type flakyPlug struct {
+	*fakePiSugar
+	fails, asked int
+}
+
+func (p *flakyPlug) PowerPlugged(context.Context) (bool, error) {
+	if p.asked++; p.asked == p.fails {
+		return false, errors.New("i2c timeout")
+	}
+	return true, nil
+}
+
+// While the device waits on USB power it asks every minute, up to 1440 times a day. One
+// failed answer must not power it off, perhaps under the hands of someone working on it.
+func TestLoopStaysOnWhenAUSBQueryFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o, _, p, s := testOptions(t, "Dot")
+		o.Now, o.Settings.UpdateTimes = time.Now, config.StringList{"23:00"}
+		plug := &flakyPlug{fakePiSugar: p, fails: 40}
+		o.PiSugar = plug
+		stop := startLoop(t, o)
+		time.Sleep(3 * time.Hour)
+		stop()
+		if plug.asked < plug.fails || s.offs() != 0 {
+			t.Errorf("%d power-offs after %d questions, want none after more than %d", s.offs(), plug.asked, plug.fails)
+		}
+	})
+}

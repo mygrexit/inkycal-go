@@ -198,19 +198,28 @@ func (c *cycle) renewAlarm(ctx context.Context) {
 }
 
 // staysOn reports what keeps the device on between two updates: no battery mode, the
-// maintenance file or USB power.
-func (o *Options) staysOn(ctx context.Context) bool {
+// maintenance file or USB power. An error means that USB power is unknown.
+func (o *Options) staysOn(ctx context.Context) (bool, error) {
 	if o.PiSugar == nil || !bool(o.Settings.ShutdownAfterRun) || o.System.Maintenance() {
-		return true
+		return true, nil
 	}
-	plugged, _ := o.PiSugar.PowerPlugged(ctx) // unsupported on old models → false
-	return plugged
+	return o.PiSugar.PowerPlugged(ctx)
+}
+
+// canPowerOff reports, at the end of a cycle, that nothing keeps the device on. Old
+// PiSugar models cannot tell about USB power: they count as unplugged.
+func (c *cycle) canPowerOff(ctx context.Context) bool {
+	if !c.alarmSet {
+		return false
+	}
+	on, _ := c.staysOn(ctx)
+	return !on
 }
 
 // switchRadioOff saves the radio's power during the refresh (~50 s on the 12.48") when the
 // device powers off afterwards: nothing needs the network any more.
 func (c *cycle) switchRadioOff(ctx context.Context) {
-	if c.Network == nil || !c.alarmSet || c.staysOn(ctx) {
+	if c.Network == nil || !c.canPowerOff(ctx) {
 		return
 	}
 	c.radioOff = true
@@ -225,7 +234,7 @@ func (c *cycle) switchRadioOff(ctx context.Context) {
 // which may have changed during the refresh, and stays on when the service was stopped:
 // someone works on it.
 func (c *cycle) decidePower(ctx context.Context) {
-	c.res.PowerOff = c.alarmSet && !c.staysOn(ctx) && ctx.Err() == nil
+	c.res.PowerOff = c.canPowerOff(ctx) && ctx.Err() == nil
 	if c.radioOff && !c.res.PowerOff { // staying on after all: keep the device reachable
 		if err := c.Network.RadioOn(); err != nil {
 			slog.Error("switching the radio back on failed", "err", err)

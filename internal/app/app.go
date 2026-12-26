@@ -103,7 +103,11 @@ func (o *Options) sleep(ctx context.Context, wake time.Time) (powerOff bool, err
 			return false, ctx.Err()
 		case <-time.After(min(wake.Sub(now), time.Minute)):
 		}
-		if wake.Sub(o.Now()) < minSleep || o.staysOn(ctx) {
+		if wake.Sub(o.Now()) < minSleep {
+			continue
+		}
+		// One failed answer in a day of asking must not cut the power under someone's hands.
+		if on, err := o.staysOn(ctx); on || err != nil {
 			continue
 		}
 		if err := o.PiSugar.SetAlarm(ctx, wake, alarmEveryDay); err != nil {
