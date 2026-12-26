@@ -15,6 +15,7 @@ func NextWake(now time.Time, intervalMin int, minSleep time.Duration) time.Time 
 	if intervalMin <= 0 {
 		intervalMin = 60
 	}
+	intervalMin = min(intervalMin, 366*24*60) // more than a year could overflow and never end
 	loc := now.Location()
 	if intervalMin <= 60 { // stay on the present clock: in the hour that comes twice, a slot is skipped otherwise
 		_, offset := now.Zone()

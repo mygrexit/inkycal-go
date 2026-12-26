@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -61,6 +62,22 @@ func TestNextWakeInTheHourThatComesTwice(t *testing.T) {
 			if d := got.Sub(now); d != interval || got.Location() != loc {
 				t.Errorf("every %d min, at %s: sleeps %s until %s", c.interval, now.In(loc), d, got)
 			}
+		}
+	}
+}
+
+// An absurd interval must still end in a time to wake up.
+func TestNextWakeHugeInterval(t *testing.T) {
+	for _, interval := range []int{math.MaxInt32, math.MaxInt - 1440, math.MaxInt} {
+		done := make(chan time.Time, 1)
+		go func() { done <- NextWake(at(10, 7, 0), interval, 90*time.Second) }()
+		select {
+		case got := <-done:
+			if !got.After(at(10, 7, 0)) {
+				t.Errorf("every %d min: %s", interval, got)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("every %d min: no answer", interval)
 		}
 	}
 }
