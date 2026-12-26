@@ -268,6 +268,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 
 // writeAtomic keeps the previous file as .bak and replaces it via rename. settings.json
 // holds API keys: the file keeps its mode, a new one (and every backup) is owner-only.
+// A link stays one: the file it points to is replaced, as that is what the panel reads.
 func writeAtomic(path string, data []byte) error {
 	mode := os.FileMode(0o600)
 	if st, err := os.Stat(path); err == nil {
@@ -278,6 +279,9 @@ func writeAtomic(path string, data []byte) error {
 		if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
 			return err
 		}
+	}
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
 	}
 	return replaceFile(path, ".settings-*.json", data, mode)
 }

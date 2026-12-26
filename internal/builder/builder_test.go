@@ -25,6 +25,7 @@ import (
 	"inkycal/internal/modules"
 	"inkycal/internal/problem"
 	"inkycal/internal/render"
+	"inkycal/internal/testkit"
 )
 
 type dot struct{ c config.Common }
@@ -252,6 +253,30 @@ func TestSaveKeepsSettingsPrivate(t *testing.T) {
 	}
 	if st, _ := os.Stat(newPath); st.Mode().Perm() != 0o600 {
 		t.Errorf("new file mode %v", st.Mode().Perm())
+	}
+}
+
+// settings.json may be a link, e.g. to the boot partition: saving must change the file
+// the panel reads, not put another one in the place of the link.
+func TestSaveWritesThroughLink(t *testing.T) {
+	s, link := newTestServer(t, "")
+	target := filepath.Join(t.TempDir(), "settings.json")
+	testkit.WriteFile(t, target, gridSettings)
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(gridSettings, `"info_section": false`, `"info_section": true`, 1)
+	if rec := do(t, s, "PUT", "/api/settings", changed, true); rec.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", rec.Code, rec.Body)
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Errorf("link: %q %v, want %q", got, err, target)
+	}
+	if data, _ := os.ReadFile(target); !strings.Contains(string(data), `"info_section": true`) {
+		t.Errorf("linked file not changed:\n%s", data)
+	}
+	if bak, _ := os.ReadFile(link + ".bak"); !strings.Contains(string(bak), `"info_section": false`) {
+		t.Errorf("backup:\n%s", bak)
 	}
 }
 
