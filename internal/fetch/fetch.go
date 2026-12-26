@@ -292,7 +292,8 @@ func (c *Client) load(key string) ([]byte, time.Time, bool) {
 
 // Redact hides the secrets of a URL before it reaches a log or an error: a name and
 // password before the host, the query string (API keys) and path segments that are
-// tokens, as in the private calendar addresses of Google (private-…), iCloud and Outlook.
+// tokens, as in the private calendar addresses of Google (private-…), iCloud, Outlook and
+// Nextcloud (public-calendars/…).
 func Redact(url string) string { return redact(url) }
 
 // urlInText and queryInText find what RedactText rewrites: URLs, and query strings
@@ -329,7 +330,7 @@ func redact(url string) string {
 		switch tok, tail := s[:j], s[j:]; {
 		case strings.HasPrefix(tok, "private-"):
 			segs[i] = "private-…" + tail
-		case len(tok) >= 20 && isToken(tok):
+		case segs[i-1] == "public-calendars" || len(tok) >= 16 && isToken(tok):
 			segs[i] = "…" + tail
 		}
 	}

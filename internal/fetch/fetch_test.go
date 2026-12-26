@@ -205,6 +205,10 @@ func TestRedactHidesPathTokens(t *testing.T) {
 		"https://cal.example/feeds/8f2e9c71d4a54b6f9e3a1c0d2b7e8f90.ics": "https://cal.example/feeds/….ics",
 		"https://anna:PASSWORD@cloud.example/family.ics":                 "https://…@cloud.example/family.ics",
 		"https://anna:P@SS@cloud.example":                                "https://…@cloud.example",
+
+		// Nextcloud: 16 characters, not always with a digit among them
+		"https://cloud.example/remote.php/dav/public-calendars/LQZyByYkFAqeBcpN?export": "https://cloud.example/remote.php/dav/public-calendars/…?…",
+		"https://cloud.example/feed/LQZy2yYk7AqeBcpN.ics":                               "https://cloud.example/feed/….ics",
 	}
 	for in, want := range cases {
 		if got := Redact(in); got != want {
