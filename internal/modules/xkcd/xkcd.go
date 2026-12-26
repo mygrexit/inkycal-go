@@ -4,7 +4,7 @@
 package xkcd
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,7 +39,7 @@ const (
 type yesNo bool
 
 func (y *yesNo) UnmarshalJSON(b []byte) error {
-	switch strings.ToLower(strings.Trim(string(bytes.TrimSpace(b)), `"`)) {
+	switch strings.ToLower(strings.Trim(string(b), `"`)) {
 	case "yes", "true", "1":
 		*y = true
 	case "no", "false", "0", "null", "":
@@ -91,13 +91,7 @@ type comic struct {
 	Img       string `json:"img"`
 }
 
-func (c comic) title() string {
-	t := c.SafeTitle
-	if t == "" {
-		t = c.Title
-	}
-	return clean(t)
-}
+func (c comic) title() string { return clean(cmp.Or(c.SafeTitle, c.Title)) }
 
 // clean decodes HTML entities and repairs the doubly encoded UTF-8 ("Ã©" for "é")
 // found in some of the older entries.
@@ -145,27 +139,37 @@ func retinaURL(img string) string {
 	return ""
 }
 
-// loadImage returns the comic image and its scale relative to the normal (1x) image.
-// The _2x image is only worth its bigger download when the comic is shown large.
-func loadImage(ctx context.Context, f *fetch.Client, c comic, large bool) (image.Image, int, bool, error) {
+// loaded is a comic with its image.
+type loaded struct {
+	comic comic
+	img   image.Image
+	scale int  // 2 for the _2x image
+	stale bool // some of it came from the cache
+}
+
+// size is the comic's size in pixels of the normal (1x) image.
+func (l loaded) size() image.Point { return l.img.Bounds().Size().Div(l.scale) }
+
+// loadImage adds the image to a comic. The _2x image is only worth its bigger download
+// when the comic is shown large.
+func loadImage(ctx context.Context, f *fetch.Client, c comic, large bool) (loaded, error) {
 	if c.Img == "" || strings.HasSuffix(c.Img, "/comics/") {
-		return nil, 0, false, problem.Mark(problem.BadResponse, fmt.Errorf("xkcd %d has no image (interactive comic?)", c.Num))
+		return loaded{}, problem.Mark(problem.BadResponse, fmt.Errorf("xkcd %d has no image (interactive comic?)", c.Num))
 	}
 	if u := retinaURL(c.Img); large && u != "" {
 		img, stale, err := picture.Load(ctx, f, u)
 		if err == nil {
-			return img, 2, stale, nil
+			return loaded{comic: c, img: img, scale: 2, stale: stale}, nil
 		}
-		var se *fetch.StatusError
-		if !errors.As(err, &se) || se.Code != http.StatusNotFound {
+		if se, ok := errors.AsType[*fetch.StatusError](err); !ok || se.Code != http.StatusNotFound {
 			slog.Info("xkcd: retina image unavailable", "num", c.Num, "err", err)
 		}
 	}
 	img, stale, err := picture.Load(ctx, f, c.Img)
 	if err != nil {
-		return nil, 0, false, fmt.Errorf("xkcd %d: %w", c.Num, err)
+		return loaded{}, fmt.Errorf("xkcd %d: %w", c.Num, err)
 	}
-	return img, 1, stale, nil
+	return loaded{comic: c, img: img, scale: 1, stale: stale}, nil
 }
 
 // splitmix64 scrambles the day number so that consecutive days are far apart.
@@ -198,12 +202,7 @@ func tooBig(imgW, imgH, boxW, boxH int) bool {
 	return float64(imgW) > filterRatio*float64(boxW) || float64(imgH) > filterRatio*float64(boxH)
 }
 
-type loaded struct {
-	comic comic
-	img   image.Image
-	scale int // 2 for the _2x image
-}
-
+// load gets the comic to show in a space of boxW×boxH.
 func (m *Module) load(ctx context.Context, env *modules.Env, boxW, boxH int) (loaded, error) {
 	latest, stale, err := getComic(ctx, env.Fetch, 0)
 	if err != nil {
@@ -212,52 +211,42 @@ func (m *Module) load(ctx context.Context, env *modules.Env, boxW, boxH int) (lo
 	env.Stale = env.Stale || stale
 	large := boxH >= retinaFrom
 	if !m.random {
-		img, scale, stale, err := loadImage(ctx, env.Fetch, latest, large)
-		if err != nil {
-			return loaded{}, err
-		}
-		env.Stale = env.Stale || stale
-		return loaded{latest, img, scale}, nil
+		return loadImage(ctx, env.Fetch, latest, large)
 	}
 
-	var best loaded
-	var bestStale bool
+	var best loaded // the smallest of those too big
 	var lastErr error
 	for attempt := range maxAttempts {
 		n := pick(env.Now, latest.Num, attempt)
-		cand, stale, err := tryComic(ctx, env.Fetch, n, large)
+		cand, err := tryComic(ctx, env.Fetch, n, large)
 		if err != nil {
 			lastErr = err
 			slog.Info("xkcd: skipping comic", "num", n, "err", err)
 			continue
 		}
-		b := cand.img.Bounds()
-		if !m.filter || !tooBig(b.Dx()/cand.scale, b.Dy()/cand.scale, boxW, boxH) {
-			env.Stale = env.Stale || stale
+		size := cand.size()
+		if !m.filter || !tooBig(size.X, size.Y, boxW, boxH) {
 			return cand, nil
 		}
-		slog.Info("xkcd: comic too big for the module, trying another", "num", n, "size", b.Size())
+		slog.Info("xkcd: comic too big for the module, trying another", "num", n, "size", cand.img.Bounds().Size())
 		if best.img == nil || area(cand) < area(best) {
-			best, bestStale = cand, stale
+			best = cand
 		}
 	}
 	if best.img != nil {
-		env.Stale = env.Stale || bestStale
-		return best, nil // nothing passed the filter: show the smallest
+		return best, nil
 	}
 	return loaded{}, lastErr
 }
 
-func tryComic(ctx context.Context, f *fetch.Client, n int, large bool) (loaded, bool, error) {
+func tryComic(ctx context.Context, f *fetch.Client, n int, large bool) (loaded, error) {
 	c, stale, err := getComic(ctx, f, n)
 	if err != nil {
-		return loaded{}, false, err
+		return loaded{}, err
 	}
-	img, scale, stale2, err := loadImage(ctx, f, c, large)
-	if err != nil {
-		return loaded{}, false, err
-	}
-	return loaded{c, img, scale}, stale || stale2, nil
+	l, err := loadImage(ctx, f, c, large)
+	l.stale = l.stale || stale
+	return l, err
 }
 
 func area(l loaded) int {
@@ -275,6 +264,7 @@ func (m *Module) Generate(ctx context.Context, env *modules.Env) (*render.Canvas
 	if err != nil {
 		return nil, err
 	}
+	env.Stale = env.Stale || got.stale
 	b := got.img.Bounds()
 	alt := ""
 	if m.alt {
