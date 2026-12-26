@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -29,6 +30,14 @@ func TestFreshForServesYoungCacheWithoutRequest(t *testing.T) {
 	}
 	if n := hits.Load(); n != 1 {
 		t.Errorf("%d requests, want 1", n)
+	}
+	// A copy that cannot be read is no answer.
+	refuse := errors.New("unreadable")
+	if _, err := c.GetParsed(t.Context(), srv.URL, nil, func([]byte) error { return refuse }); !errors.Is(err, refuse) {
+		t.Error(err)
+	}
+	if n := hits.Swap(1); n != 2 {
+		t.Errorf("unreadable copy: %d requests, want 2", n)
 	}
 	// Without FreshFor every Get goes out, as on the device.
 	c.FreshFor = 0

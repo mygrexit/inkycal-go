@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -192,6 +193,42 @@ func TestTooLargeAnswerIsAnError(t *testing.T) {
 	}
 	if hits != 1 {
 		t.Errorf("downloaded %d times", hits)
+	}
+}
+
+// The caller's own error comes back, so it can say what is wrong with the answer.
+func TestGetParsed(t *testing.T) {
+	answer := "good"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { testkit.Reply(w, answer) }))
+	defer srv.Close()
+	c := newTestClient(t)
+	errLogin := errors.New("a login page")
+	get := func(path string) (got string, stale bool, err error) {
+		stale, err = c.GetParsed(t.Context(), srv.URL+path, nil, func(body []byte) error {
+			if strings.HasPrefix(string(body), "<html") {
+				return errLogin
+			}
+			got = string(body)
+			return nil
+		})
+		return got, stale, err
+	}
+	if got, stale, err := get("/"); got != "good" || stale || err != nil {
+		t.Fatalf("%q stale=%v %v", got, stale, err)
+	}
+	answer = "<html>Welcome to the hotel"
+	if got, _, err := get("/"); got != "" || !errors.Is(err, errLogin) {
+		t.Errorf("login page: %q %v, want %v", got, err, errLogin)
+	}
+	if _, err := c.Get(t.Context(), srv.URL+"/x", nil); err != nil { // cached without a look at it
+		t.Fatal(err)
+	}
+	srv.Close()
+	if got, stale, err := get("/"); got != "good" || !stale || err != nil {
+		t.Errorf("offline: %q stale=%v %v, want the last good answer", got, stale, err)
+	}
+	if got, _, err := get("/x"); got != "" || err == nil || errors.Is(err, errLogin) {
+		t.Errorf("offline with an unreadable copy: %q %v, want the network's error", got, err)
 	}
 }
 

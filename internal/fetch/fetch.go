@@ -81,15 +81,11 @@ type request struct {
 	parse       func([]byte) error // reads the answer; nil takes any
 }
 
-// read parses an answer. One that cannot be read is an error and never cached.
 func (r request) read(body []byte) error {
 	if r.parse == nil {
 		return nil
 	}
-	if err := r.parse(body); err != nil {
-		return r.wrap(&BadResponseError{Err: err})
-	}
-	return nil
+	return r.parse(body)
 }
 
 // wrap names the request in one of its errors, without the secrets of its address. A
@@ -108,6 +104,25 @@ func (c *Client) Get(ctx context.Context, url string, header http.Header) (Resul
 	return c.do(ctx, request{method: http.MethodGet, url: url, header: header})
 }
 
+// GetParsed is Get for an answer that has to make sense to parse. One that does not (the
+// login page of a hotel Wi-Fi, also sent with status 200) is an error, as parse returns
+// it, and never cached: the last good copy stays for the next outage. parse may be called
+// for a cached copy first and then for the answer.
+func (c *Client) GetParsed(ctx context.Context, url string, header http.Header, parse func(body []byte) error) (stale bool, err error) {
+	res, err := c.do(ctx, request{method: http.MethodGet, url: url, header: header, parse: parse})
+	return res.Stale, err
+}
+
+// GetJSON is GetParsed with the answer decoded into v.
+func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v any) (stale bool, err error) {
+	return c.GetParsed(ctx, url, header, func(body []byte) error {
+		if err := json.Unmarshal(body, v); err != nil {
+			return fmt.Errorf("GET %s: %w", Redact(url), &BadResponseError{Err: fmt.Errorf("invalid JSON: %w", err)})
+		}
+		return nil
+	})
+}
+
 // Post sends body to url and is retried and cached like Get; the cache keeps one answer
 // per body. Only for requests that change nothing on the server (Inkyserver renders an image).
 func (c *Client) Post(ctx context.Context, url string, header http.Header, body []byte) (Result, error) {
@@ -123,9 +138,9 @@ func (c *Client) do(ctx context.Context, r request) (Result, error) {
 	}
 	body, err := c.fetch(ctx, r)
 	if err == nil {
-		err = r.read(body)
-	}
-	if err == nil {
+		if err := r.read(body); err != nil {
+			return Result{}, err
+		}
 		c.store(key, body)
 		return Result{Body: body}, nil
 	}
@@ -137,17 +152,6 @@ func (c *Client) do(ctx context.Context, r request) (Result, error) {
 		return Result{Body: cached, Stale: true}, nil
 	}
 	return Result{}, err
-}
-
-// GetJSON is Get with the answer decoded into v.
-func (c *Client) GetJSON(ctx context.Context, url string, header http.Header, v any) (stale bool, err error) {
-	res, err := c.do(ctx, request{method: http.MethodGet, url: url, header: header, parse: func(body []byte) error {
-		if err := json.Unmarshal(body, v); err != nil {
-			return fmt.Errorf("invalid JSON: %w", err)
-		}
-		return nil
-	}})
-	return res.Stale, err
 }
 
 func (c *Client) fetch(ctx context.Context, r request) ([]byte, error) {
