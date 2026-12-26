@@ -1,5 +1,5 @@
 // inkycal builder: places modules on the grid and shows the page as the panel renders it.
-import { cellRect, fits, minSpans, bestFree, makeRoom, nudge, fromLegacy, moveCell, resizeCell } from "./grid.js";
+import { cellRect, fits, minSpans, bestFree, makeRoom, placeMissing, nudge, fromLegacy, moveCell, resizeCell } from "./grid.js";
 import { newTile, placeTile, moveTile, autoFontOf, innerOf } from "./tile.js";
 import { coerce, display, flag, typed, missing, partition, optionLabel, normalize, selectRead } from "./form.js";
 import { toPaper } from "./paper.js";
@@ -1346,16 +1346,26 @@ function banner(text) {
   b.hidden = !text;
 }
 
-// toGrid converts a stacked (upstream) layout into full-width grid tiles.
+// toGrid gives every tile a cell: a stacked (upstream) layout becomes full-width tiles, on
+// a grid only the tiles without a cell get one. Returns what it did, "" for nothing.
 function toGrid() {
   const ms = modules();
-  if (!ms.length || ms.every(m => Array.isArray(m.config?.cell))) return false;
+  const placed = ms.map(m => (Array.isArray(m.config.cell) ? m.config.cell : null));
+  if (placed.every(Boolean)) return "";
   state.settings.grid = state.settings.grid || { ...state.catalog.grid };
+  if (placed.some(Boolean)) {
+    syncSizes();
+    placeMissing(grid(), placed, ms.map(m => spansFor(m))).forEach((cell, i) => {
+      if (placed[i]) applyCellSilently(i, cell);
+      else ms[i].config.cell = cell;
+    });
+    return "A tile without a place got a free one.";
+  }
   const p = page();
   const minRows = ms.map(m => spansFor({ name: m.name, config: { ...m.config, cell: [0, 0, 1, 1] } })[1]);
   const cells = fromLegacy(ms.map(m => (m.config.size || [0, 0])[1]), p.areaH, grid(), minRows);
   ms.forEach((m, i) => (m.config.cell = cells[i]));
-  return true;
+  return "This layout was stacked; it is now a grid.";
 }
 
 async function load() {
@@ -1376,7 +1386,7 @@ async function load() {
     state.saved = isNew ? "" : snapshot();
     const converted = toGrid();
     if (isNew) banner("New settings: choose your display under Page, then add modules.");
-    else if (converted) banner("This layout was stacked; it is now a grid. Nothing is written until you save.");
+    else if (converted) banner(converted + " Nothing is written until you save.");
     if (!state.catalog.panels[state.settings.model]) banner(`Unknown display "${state.settings.model}": choose one under Page.`);
   } catch (err) {
     document.body.textContent = "Could not load: " + err.message;

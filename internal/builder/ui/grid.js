@@ -137,6 +137,23 @@ export function makeRoom(grid, cells, mins, need) {
   return null;
 }
 
+// placeMissing gives the tiles without a cell (null) a free one, where needed by shrinking
+// the biggest tile. Without any room they go on top of others, to be moved by hand.
+export function placeMissing(grid, cells, mins) {
+  const out = [...cells];
+  cells.forEach((cell, i) => {
+    if (cell) return;
+    const placed = out.flatMap((c, j) => (c ? [j] : []));
+    const taken = placed.map(j => out[j]);
+    out[i] = bestFree(grid, taken, mins[i], [grid.columns, Math.max(mins[i][1], 4)]);
+    if (out[i]) return;
+    const room = makeRoom(grid, taken, placed.map(j => mins[j]), mins[i]);
+    if (room) out[placed[room.shrunk]] = room.cells[room.shrunk];
+    out[i] = room ? room.cell : [0, 0, ...mins[i]];
+  });
+  return out;
+}
+
 // nudge applies one phone button to tile i: up, down, left, right, taller, shorter,
 // wider, narrower. null when it would leave the grid, overlap or go below the minimum.
 export function nudge(grid, cells, mins, i, action) {
